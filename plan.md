@@ -53,9 +53,7 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 **Status:** Completed.
 
 ## Milestone 5 — Dashboard (Week 5)
-- [x] ncurses terminal dashboard (`prism-tui`)
-- [x] Live panels: CPU cores status, real-time Gantt timeline, process state table, memory frame allocation grid, aggregate metrics
-- [x] Interactive controls: Step (`S`), Run/Pause (`SPACE`), Rewind (`B`), Cycle Scheduler (`M`), Cycle Replacement (`P`), Kill Process (`K`), Shrink RAM (`D`), Quit (`Q`)
+- [x] Live dashboard (the ncurses `prism-tui` was later replaced by `prism-gui`, Milestones 8–12)
 - [x] Headless mode (`prism-cli`) for headless execution, tests, benchmarks, and CI
 
 **Status:** Completed.
@@ -76,7 +74,6 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 - [x] Observer (`sim_set_observer`) fires for every trace event in trace order, survives reset/load, never affects the hash
 - [x] Scenario save/load with inline `layout` lines (`scenario.[ch]`); old workload files still load; saved files still run in `prism-cli`
 - [x] `tests/test_api.c` (11 tests) green; `make debug` clean
-- [ ] (optional) TUI reworked to use the observer
 
 **Status:** Completed.
 
@@ -109,32 +106,10 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 - [x] Step back / click a timeline to rewind (deterministic replay); textbook CPU Gantt chart; per-process results table
 - [x] Fixes: Save no longer overwrites bundled presets; failed startup load no longer leaves an uninitialised sim; clicks inside bottom panels (event rows, timelines) work again
 
-## Milestone 13 — Labs view + reference-string lab
-- [x] Core `refstring.[ch]`: runs a reference string through the real engine and records per-step frames, hits, victims; textbook test (FIFO 15 / LRU 12 / Clock 14 / OPT 9)
-- [x] Trace import: valgrind lackey records or one address per line, pages renumbered by first use (`refstr_load_trace`)
-- [x] GUI: third top-level view **Labs** (Tab cycles Simulate → Compare → Labs); reference-string tab with presets, side-by-side frame tables, step cursor with per-policy eviction reasons, drop a trace file
-
-## Milestone 14 — Disk scheduling lab
-- [x] Core `disk.[ch]`: FCFS, SSTF, SCAN, C-SCAN, LOOK, C-LOOK behind an ops table; textbook totals as tests (640 / 236 / 236 / 382 / 299 / 322)
-- [x] GUI tab: request queue, head, direction; one seek diagram per policy, request-by-request cursor with the reason for each move
-
-## Milestone 15 — Contiguous memory allocation lab
-- [x] Core `contig.[ch]`: first / best / worst / next fit, free with hole merging, compaction, external fragmentation stats; tests
-- [x] GUI tab: request script, memory bar per step, failed requests, fragmentation numbers
-
-## Milestone 16 — Address translation lab
-- [x] Core `paging.[ch]`: split an address into level indexes + offset, table sizes, internal fragmentation, multi-level walk; tests
-- [x] GUI tab: address bits / page size / levels; bit-split bar, translation walk diagram, TLB with LRU and EAT, table memory vs flat table
-
 ## Milestone 17 — Semaphores + classic sync problems
 - [x] Engine counting semaphores (`semaphore NAME VALUE`, bursts `wait:NAME` / `signal:NAME`, aliases `P:` / `V:`), FIFO waiter queue, `PROC_BLOCKED_SEM`, stall detection (`sim_is_stalled`, `EVENT_STALLED`)
 - [x] Presets `producer_consumer`, `dining_philosophers` (deadlocks), `dining_philosophers_fixed`, `readers_writers`; tests in `tests/test_sync.c`
 - [x] GUI: Sync tab (values, waiter queues, resources, who waits for what, deadlock banner), narration for wait/signal/wake/stall
-
-## Milestone 18 — Real-time scheduling
-- [x] Periodic tasks (`period=`, `deadline=`, `jobs=` on a `proc` line; `PROC_SLEEPING` between jobs), job release / completion / deadline-miss events
-- [x] Rate Monotonic + EDF schedulers (preemptive, aperiodic work in idle time), schedulability analysis (`realtime.h`: U, RM bound, EDF test, hyperperiod)
-- [x] Presets `rt_rate_monotonic`, `rt_deadline_miss`; textbook tests in `tests/test_realtime.c`; GUI Real-time tab, builder fields, Compare "Deadline misses"
 
 ## Milestone 19 — Multi-core scheduling
 - [x] Per-core ready queues (`PRISM_READY_QUEUES`), `SMP` scheduler: cache-warm placement, idle-core stealing, periodic push balancing, `EVENT_MIGRATE`

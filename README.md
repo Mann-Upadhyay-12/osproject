@@ -1,14 +1,26 @@
 # PRISM: Process, Resource & Interprocess Simulation Model
 
-A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page-replacement policies, an ncurses dashboard and a raylib GUI. PRISM models the interaction between **CPU scheduling** and **virtual memory**: a page fault blocks a process, which changes what the scheduler does next.
-
-![prism-tui: FCFS switched live to CFS](docs/prism-tui-demo.gif)
-
-*`prism-tui` on `workloads/interactive_mix.txt`: the run starts under FCFS (one long block in the Gantt strip), then the scheduler is switched live to CFS and the processes start interleaving.*
+A deterministic operating-system simulator in pure C11: 9 CPU schedulers, 4 page-replacement policies, semaphores, deadlock detection, a process tree, a headless CLI and a raylib GUI. PRISM models the interaction between **CPU scheduling** and **virtual memory**: a page fault blocks a process, which changes what the scheduler does next.
 
 ![prism-gui running a scenario](docs/prism-gui-demo.gif)
 
 *`prism-gui`: processes travel between the ready queue, CPU and disk while every scheduling decision is explained.*
+
+---
+
+## Syllabus Coverage
+
+| Unit | Topic | Where in PRISM |
+|---|---|---|
+| 2 | Process states, transitions, PCB, context switching | `pcb_t` (`include/prism/pcb.h`), state colours + state timeline in the GUI, context-switch counter |
+| 2 | Process relationship | `fork` / `wait` bursts, zombies, orphans adopted by init (`src/engine/proctree.c`, GUI Tree tab) |
+| 3 | Scheduling criteria | Utilisation, throughput, turnaround, waiting, response (`src/engine/metrics.c`, results table) |
+| 3 | FCFS, SJF, SRTF (preemptive SJF), Round Robin | `src/sched/schedulers.c`; priorities are used by MLFQ levels and CFS/BFS weights (extras: MLFQ, CFS, BFS, Adaptive) |
+| 3 | Multiple-processor scheduling | Up to 4 cores, per-core run queues, affinity, load balancing (`src/sched/smp.c`) |
+| 4 | Semaphores, producer/consumer, readers-writers, dining philosophers | `src/engine/semaphore.c`, presets in `workloads/`, GUI Sync tab |
+| 4 | IPC | Message send/receive between processes (`src/engine/extensions.c`) |
+| 5 | Deadlock detection and recovery | Wait-for graph cycle detection, recovery by termination or checkpoint rollback |
+| 6 / 7 | Paging, page faults, page replacement | Per-process page tables, frame table, FIFO / LRU / Clock / OPT, Belady's anomaly, thrashing |
 
 ---
 
@@ -25,7 +37,7 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
    - `Same workload + same seed + same policies = byte-identical event log hash`.
 
 3. **Pluggable Policy Ops Tables**:
-   - **Schedulers (`sched_ops_t`)**: 8 deterministic policies supported:
+   - **Schedulers (`sched_ops_t`)**: 9 deterministic policies supported:
      - `FCFS`: First-Come First-Served.
      - `SJF`: Shortest Job First (non-preemptive).
      - `SRTF`: Shortest Remaining Time First (preemptive on arrival and wake).
@@ -34,6 +46,7 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
      - `Adaptive`: Starvation aging + page-fault thrashing awareness.
      - `CFS`: a simplified Completely Fair Scheduler: per-process virtual runtime (`vruntime`) weighted by priority, 2-tick slices, and waking processes placed at `min_vruntime` with one slice of credit.
      - `BFS`: a simplified Brainfuck Scheduler: single run queue, earliest virtual deadline first (`virtual_deadline`), deadline pushed out by priority.
+     - `SMP`: one Round Robin queue per core, cache-warm placement, idle cores steal work, CPU affinity respected.
    - CFS and BFS model the selection rule of their Linux namesakes, not the kernel implementations (no red-black tree, no per-CPU queues). With equal priorities BFS behaves like Round Robin with a 2-tick quantum.
    - **Page Replacement (`repl_ops_t`)**: FIFO, LRU, Clock (second chance), and Optimal (Belady's OPT). Switchable at runtime.
 
@@ -43,7 +56,6 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
 5. **Frontends**:
    - `libprism.a`: Standalone C library with zero I/O or GUI dependencies.
    - `prism-cli`: Headless batch experiment runner, text Gantt chart generator, and CSV exporter.
-   - `prism-tui`: Interactive `htop`-style ncurses dashboard with live frame allocation grid, fault injection, rewind and a side-by-side scheduler comparison.
    - `prism-gui`: raylib "Packet Tracer for processes" (see below).
 
 ---
@@ -70,6 +82,7 @@ flowchart TD
         Adaptive["Adaptive"]
         CFS["CFS"]
         BFS["BFS"]
+        SMP["SMP"]
         SchedOps --> FCFS
         SchedOps --> SJF
         SchedOps --> SRTF
@@ -78,6 +91,7 @@ flowchart TD
         SchedOps --> Adaptive
         SchedOps --> CFS
         SchedOps --> BFS
+        SchedOps --> SMP
     end
 
     subgraph Memory ["Virtual Memory Subsystem (src/vm/)"]
@@ -96,7 +110,6 @@ flowchart TD
 
     subgraph Frontends ["Front-Ends"]
         CLI["prism-cli (Headless / CSV / Experiments)"]
-        TUI["prism-tui (ncurses Live Dashboard)"]
         GUI["prism-gui (raylib canvas, Compare, Explain)"]
     end
 
@@ -109,7 +122,6 @@ flowchart TD
     State --> EventLog
     State --> API
     API --> CLI
-    API --> TUI
     API --> GUI
 ```
 
@@ -129,24 +141,24 @@ flowchart TD
 │   ├── metrics.h                # Metrics and same-seed algorithm comparison
 │   └── workload.h               # Workload parser and generators
 ├── src/
-│   ├── engine/                  # sim.c (tick loop), sim_api.c, scenario.c, metrics.c, workload.c
-│   ├── sched/schedulers.c       # FCFS, RR, SJF, SRTF, MLFQ, Adaptive, CFS, BFS
+│   ├── engine/                  # sim.c (tick loop), sim_api.c, scenario.c, metrics.c, workload.c,
+│   │                            # semaphore.c, proctree.c, extensions.c (deadlock, IPC, checkpoints)
+│   ├── sched/                   # schedulers.c (FCFS, RR, SJF, SRTF, MLFQ, Adaptive, CFS, BFS), smp.c
 │   ├── vm/replacement.c         # FIFO, LRU, Clock, Optimal
-│   ├── cli/main.c               # prism-cli
-│   └── ui/tui.c                 # prism-tui
-├── gui/                         # prism-gui (raylib): canvas, animation, explain, Gantt, compare
-├── tests/                       # test_prism.c, test_api.c, test_metrics.c (+ test_harness.h)
-└── workloads/                   # 9 scenarios, each with a comment on what to look for
+│   └── cli/                     # prism-cli: main.c, report.c, experiments.c
+├── gui/                         # prism-gui (raylib): canvas, animation, explain, Gantt, compare, sync, tree
+├── tests/                       # 6 suites: core, API, metrics, SMP, sync, process tree
+└── workloads/                   # 15 scenarios, each with a comment on what to look for
 ```
 
 ---
 
 ## Quickstart & Build Targets
 
-Needs a C11 compiler and `make`. `prism-tui` needs ncurses; `prism-gui` needs raylib 5.x. The core library and `prism-cli` need only libc and libm.
+Needs a C11 compiler and `make`. `prism-gui` needs raylib 5.x. The core library and `prism-cli` need only libc and libm.
 
 ```bash
-make              # build/libprism.a, prism-cli, prism-tui  (-O2 -Wall -Wextra -Wpedantic, warning-free)
+make              # build/libprism.a, prism-cli  (-O2 -Wall -Wextra -Wpedantic, warning-free)
 make test         # build and run every tests/test_*.c
 make sanitize     # clean rebuild + tests under AddressSanitizer and UBSan (leak check on)
 make valgrind     # tests under valgrind (needs glibc debug symbols installed)
@@ -157,48 +169,18 @@ make experiments  # ./prism-cli --all-exp
 
 ### Test output
 
-`make test` runs 28 tests in three suites:
+`make test` runs 45 tests in six suites, most of them checking textbook answers:
 
-```
-=== Running Test Suite: PRISM Interactive API (sim_api / scenario) ===
-  [RUN]  proc_spec validation rejects bad scripts ... PASS
-  [RUN]  Spawn process mid-run arrives now and completes ... PASS
-  [RUN]  Reset then rerun reproduces metrics and trace hash ... PASS
-  [RUN]  Remove: only NEW/TERMINATED, pids never reused ... PASS
-  [RUN]  Update: allowed before first run only ... PASS
-  [RUN]  Observer sees every event in trace order; no effect on hash ... PASS
-  [RUN]  step_event advances to the next notable event ... PASS
-  [RUN]  Live scheduler switch keeps every ready process; names resolve ... PASS
-  [RUN]  set_frames validates, resets, and changes fault counts ... PASS
-  [RUN]  set_cores resets; set_disk_latency applies live ... PASS
-  [RUN]  Scenario save/load round-trips script, config and layout ... PASS
-  [RUN]  Old workload files load via scenario_load (Belady still 9 faults) ... PASS
-All 12 tests passed successfully!
+| Suite | Tests | Checks |
+|---|---|---|
+| `test_prism.c` | 10 | Determinism, snapshot/rewind, FIFO 15 / LRU 12 / OPT 9, Belady's anomaly, SJF/SRTF, CFS/BFS, deadlock detection + rollback, IPC |
+| `test_api.c` | 12 | Spawn, remove, reset, live policy switch, observer, scenario save/load |
+| `test_metrics.c` | 6 | Average waiting time per scheduler on the textbook RR workload, utilisation, throughput |
+| `test_smp.c` | 4 | Per-core queues, work stealing, affinity |
+| `test_sync.c` | 7 | Semaphores, producer/consumer, dining philosophers (deadlock and fix), readers-writers |
+| `test_tree.c` | 6 | fork/wait, zombies, orphans adopted by init |
 
-=== Running Test Suite: Metrics & algorithm comparison ===
-  [RUN]  textbook RR workload: average waiting time per scheduler ... PASS
-  [RUN]  metrics: turnaround, response, utilisation, throughput ... PASS
-  [RUN]  classic reference string: FIFO 15, LRU 12, OPT 9 faults (3 frames) ... PASS
-  [RUN]  frame override shows Belady's anomaly (FIFO 3 -> 9, 4 -> 10) ... PASS
-  [RUN]  variant from a mid-run base = variant from a fresh base; base untouched ... PASS
-  [RUN]  sim_run_bounded stops after max_ticks ... PASS
-All 6 tests passed successfully!
-
-=== Running Test Suite: PRISM Core, Scheduling & VM Suite ===
-  [RUN]  Log Determinism & FNV-1a Hash Invariance ... PASS
-  [RUN]  Flat State Memcpy Snapshot & Rewind Verification ... PASS
-  [RUN]  Textbook Classic Page Replacement (FIFO=15, LRU=12, OPT=9) ... PASS
-  [RUN]  Belady's Anomaly (FIFO 3 frames = 9 faults, 4 frames = 10 faults) ... PASS
-  [RUN]  Fault Injection: Process Termination & Dynamic RAM Shrink ... PASS
-  [RUN]  Textbook SJF and SRTF Scheduling Verification ... PASS
-  [RUN]  CFS and BFS Schedulers Invariance & Fairness ... PASS
-  [RUN]  CFS: CPU share follows weight; a waking sleeper is not sent to the back ... PASS
-  [RUN]  Resource Manager, WFG Cycle Detection & Checkpoint Rollback ... PASS
-  [RUN]  IPC Message Queue Producer-Consumer Synchronization ... PASS
-All 10 tests passed successfully!
-```
-
-The same 28 tests pass under `make sanitize` with no ASan, UBSan or leak reports.
+All of them also pass under `make sanitize` with no ASan, UBSan or leak reports.
 
 ---
 
@@ -299,7 +281,7 @@ A "Packet Tracer for processes": build an OS scenario on a canvas, then run it a
 - **Explain:** every decision is narrated as it happens, with the reason the algorithm used: "SJF picks P2 for core 0: shortest next CPU burst (4 ticks). Still waiting: P3=9, P4=5", "RAM is full. LRU evicts page 3 of P1 from frame 2: it is the least recently used (last use t12)". The newest sentences also appear over the canvas. The Scheduler and Memory inspectors show a card for the current algorithm (rule, preemptive or not, strengths, weaknesses).
 - **Interact while running:** inject a new process (it arrives *now*), switch the scheduler or replacement policy live, change disk latency.
 - **Inspect:** click any node for its PCB, burst progress, page table, queues, frame table and controls.
-- **Panels:** Explain / Event list on the left; textbook CPU Gantt chart, per-process state timeline and the **results table** (arrival, CPU, start, finish, turnaround, waiting, response, faults, with averages) in the middle; live metrics with a thrashing flag and the trace hash on the right.
+- **Panels:** Explain / Event list / Sync (semaphore values, waiter queues, deadlock banner) / Tree (process tree) on the left; textbook CPU Gantt chart, per-process state timeline and the **results table** (arrival, CPU, start, finish, turnaround, waiting, response, faults, with averages) in the middle; live metrics with a thrashing flag and the trace hash on the right.
 - **Files:** Save/Load (Ctrl+S / Ctrl+O), test cases from `workloads/`, or drag a file onto the window. Scenario files include the node layout and still run in `prism-cli`. Loading a bundled test case points Save at `my_<name>.txt`, so the presets are never overwritten.
 
 ### Compare view (Tab)
@@ -308,13 +290,13 @@ A "Packet Tracer for processes": build an OS scenario on a canvas, then run it a
 
 Runs the same test cases under several algorithms and puts the results side by side. Every run is a fresh copy of the test case with the same seed (`sim_prepare_variant`), so only the algorithm differs.
 
-- **CPU scheduling:** pick any of the 8 schedulers and any test cases (the current scenario plus every `workloads/*.txt`). Optional quantum override. A grouped bar chart shows one metric (avg waiting / turnaround / response, max waiting, context switches, CPU utilisation, throughput, makespan) over all test cases and names the algorithm that wins most often. The focused test case gets a full table (best value green, worst red) and **one Gantt chart per algorithm on a shared time axis**.
+- **CPU scheduling:** pick any of the 9 schedulers and any test cases (the current scenario plus every `workloads/*.txt`). Optional quantum override. A grouped bar chart shows one metric (avg waiting / turnaround / response, max waiting, context switches, CPU utilisation, throughput, makespan) over all test cases and names the algorithm that wins most often. The focused test case gets a full table (best value green, worst red) and **one Gantt chart per algorithm on a shared time axis**.
 - **Page replacement:** FIFO / LRU / Clock / OPT with an optional frame-count override. Shows **faults vs number of frames** for each policy (Belady's anomaly is detected and called out) and the **textbook frame table**: frame contents after every reference, faults marked F, the loaded frame in red, hits boxed in green.
 - **Open** on any row loads that test case in the Simulate view with that algorithm, ready to step through.
 
 ![compare-vm](docs/prism-compare-vm.png)
 
-Bundled test cases, each with a comment saying what to look for (shown in the Compare view): `textbook_rr`, `convoy` (FCFS convoy effect), `starvation` (SJF/SRTF starve a long job), `interactive_mix` (response time: MLFQ vs FCFS), `classic_vm` (FIFO 15 / LRU 12 / OPT 9), `belady`, `locality` (LRU beats FIFO), `thrashing`, `mixed_demo`.
+Bundled test cases, each with a comment saying what to look for (shown in the Compare view): `textbook_rr`, `convoy` (FCFS convoy effect), `starvation` (SJF/SRTF starve a long job), `interactive_mix` (response time: MLFQ vs FCFS), `classic_vm` (FIFO 15 / LRU 12 / OPT 9), `belady`, `locality` (LRU beats FIFO), `thrashing`, `mixed_demo`, `smp_affinity`, `producer_consumer`, `readers_writers`, `dining_philosophers` (+ `_fixed`), `process_tree`.
 
 Build it (raylib 5.x; the simulator core stays library-free):
 
@@ -328,47 +310,12 @@ make -C ~/raylib/src PLATFORM=PLATFORM_DESKTOP && make gui RAYLIB_DIR=~/raylib
 
 `./prism-gui FILE --ticks N --select NODE --shot out.png` renders one frame to a PNG and exits (used for screenshots and headless smoke tests under Xvfb); it prints the final tick and trace hash. Other flags: `--tab explain|events|gantt|states|table`, `--compare sched|vm` (open the Compare view), `--back N` (rewind N ticks after `--ticks`, to check that replay is exact).
 
-## Interactive Dashboard (`prism-tui`)
+## Demo Script
 
-```bash
-./prism-tui workloads/interactive_mix.txt
-```
-
-![prism-tui](docs/prism-tui.png)
-
-Press `C` for the scheduler comparison: the scenario on screen is rewound and run to completion under each of the 8 schedulers with the same seed. The current scheduler is marked, the lowest average wait is green.
-
-![prism-tui comparison](docs/prism-tui-compare.png)
-
-### Key Bindings
-| Key | Action |
-|-----|--------|
-| `Space` | Run / pause |
-| `S` | Step one tick |
-| `B` | Step back one tick (the last 500 ticks are kept) |
-| `M` | Next scheduler, applied live (FCFS, RR, SJF, SRTF, MLFQ, Adaptive, CFS, BFS) |
-| `P` | Next page-replacement policy, applied live (FIFO, LRU, Clock, OPT) |
-| `C` | Toggle the scheduler comparison table |
-| `K` | Fault injection: kill the selected process |
-| `D` | Fault injection: remove 2 frames of RAM |
-| `Up` / `Down` | Select a process |
-| `+` / `-` | Faster / slower |
-| `R` | Reset to tick 0 |
-| `Q` | Quit |
-
----
-
-## 6-Minute Demo Script
-
-1. **Launch TUI with mixed workload**:
-   Run `./prism-tui workloads/mixed_demo.txt`. Point out multi-core dispatch timeline, process state colors, and physical frame owners.
-2. **Step through a page fault**:
-   Press `[S]` tick-by-tick. Show a process requesting a page, transitioning to `BLOCK_VM`, the core switching to an unblocked process, the disk timer elapsing, the frame being populated, and the process returning to `READY`.
-3. **Demonstrate Rewind**:
-   Press `[B]` several times. Show the entire state machine (cores, frames, page tables, queues) stepping backwards seamlessly.
-4. **Switch Policies Mid-Run**:
-   Press `[M]` to switch schedulers (e.g. from RR to MLFQ) and `[P]` to switch replacement (e.g. FIFO to Optimal). Press `[C]` to see how every scheduler would have done on the same scenario.
-5. **Fault Injection & Thrashing**:
-   Press `[D]` to dynamically shrink RAM frames mid-run and show page evictions exploding.
-6. **Show Benchmark Experiments**:
-   Exit to CLI and run `./prism-cli --all-exp`. Show the textbook comparison tables and Belady anomaly proof.
+1. **Open a scenario**: `./prism-gui workloads/mixed_demo.txt`. Point out the processes, ready queue, scheduler, CPU cores, memory and disk on the canvas.
+2. **Step through a page fault**: press `N` a few times. A process touches a page that is not in RAM, turns red (`BLOCK_VM`), travels to the disk, and the CPU picks someone else. The Explain panel says why.
+3. **Rewind**: press `B`, or click the Gantt chart, to go back to any tick.
+4. **Switch policies mid-run**: change the scheduler (e.g. RR to MLFQ) and the replacement policy (e.g. FIFO to LRU) from the toolbar while it runs.
+5. **Compare**: press `Tab`. Every scheduler runs on every test case; show the bar chart, the per-algorithm Gantt charts, and the page-replacement frame table with Belady's anomaly.
+6. **Synchronisation and deadlock**: load `dining_philosophers`, run it, and open the Sync tab when all five philosophers block. Then load `dining_philosophers_fixed`.
+7. **Headless experiments**: `./prism-cli --all-exp` prints the comparison tables and the Belady proof.
