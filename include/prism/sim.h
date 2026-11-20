@@ -96,7 +96,6 @@ typedef struct sim {
     uint32_t           total_context_switches;
     uint32_t           total_deadlocks_detected;
     uint32_t           total_deadlocks_recovered;
-    uint32_t           total_deadline_misses;
     uint32_t           total_migrations;
     tick_t             last_balance_tick;
 

@@ -2,24 +2,20 @@ CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude
 DEBUG_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -g -O0 -fsanitize=address,undefined -Iinclude
 LDFLAGS =
-NCURSES_LIBS = $(shell pkg-config --libs ncurses 2>/dev/null || echo "-lncurses")
 
 BUILD_DIR = build
 
 # Simulator core: libc + libm only, no UI dependency.
 ENGINE_SRCS = src/engine/sim.c src/engine/names.c src/engine/ready_queue.c src/engine/extensions.c src/engine/semaphore.c src/engine/proctree.c src/engine/workload.c src/engine/sim_api.c src/engine/scenario.c src/engine/metrics.c
-SCHED_SRCS  = src/sched/schedulers.c src/sched/realtime.c src/sched/smp.c
+SCHED_SRCS  = src/sched/schedulers.c src/sched/smp.c
 VM_SRCS     = src/vm/replacement.c
-LABS_SRCS   = src/labs/refstring.c src/labs/disk.c src/labs/contig.c src/labs/paging.c
-LIB_SRCS    = $(ENGINE_SRCS) $(SCHED_SRCS) $(VM_SRCS) $(LABS_SRCS)
+LIB_SRCS    = $(ENGINE_SRCS) $(SCHED_SRCS) $(VM_SRCS)
 LIB_OBJS    = $(patsubst src/%.c, $(BUILD_DIR)/%.o, $(LIB_SRCS))
 
 CLI_SRCS = src/cli/main.c src/cli/report.c src/cli/experiments.c
-TUI_SRCS = src/ui/tui.c
 
 STATIC_LIB = $(BUILD_DIR)/libprism.a
 CLI_BIN = prism-cli
-TUI_BIN = prism-tui
 
 # GUI (raylib). Uses pkg-config when raylib is installed system-wide; or point
 # RAYLIB_DIR at a raylib source checkout built with `make -C $RAYLIB_DIR/src`.
@@ -46,12 +42,11 @@ endif
 TEST_SRCS = $(wildcard tests/test_*.c)
 TEST_BINS = $(patsubst tests/%.c, $(BUILD_DIR)/%, $(TEST_SRCS))
 
-.PHONY: all lib cli tui gui clean test debug sanitize valgrind experiments help
+.PHONY: all lib cli gui clean test debug sanitize valgrind experiments help
 
-all: $(STATIC_LIB) $(CLI_BIN) $(TUI_BIN)
+all: $(STATIC_LIB) $(CLI_BIN)
 lib: $(STATIC_LIB)
 cli: $(CLI_BIN)
-tui: $(TUI_BIN)
 
 gui: $(GUI_BIN)
 
@@ -76,9 +71,6 @@ $(STATIC_LIB): $(LIB_OBJS)
 
 $(CLI_BIN): $(CLI_SRCS) src/cli/cli.h $(STATIC_LIB)
 	$(CC) $(CFLAGS) $(CLI_SRCS) $(STATIC_LIB) $(LDFLAGS) -lm -o $@
-
-$(TUI_BIN): $(TUI_SRCS) $(STATIC_LIB)
-	$(CC) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) $(NCURSES_LIBS) -lm -o $@
 
 $(BUILD_DIR)/test_%: tests/test_%.c tests/test_harness.h $(STATIC_LIB) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -lm -o $@
@@ -105,12 +97,12 @@ experiments: $(CLI_BIN)
 	@./$(CLI_BIN) --all-exp
 
 clean:
-	rm -rf $(BUILD_DIR) $(CLI_BIN) $(TUI_BIN) $(GUI_BIN)
+	rm -rf $(BUILD_DIR) $(CLI_BIN) $(GUI_BIN)
 
 help:
 	@echo "Available targets:"
-	@echo "  make              - Build libprism.a, prism-cli, and prism-tui"
-	@echo "  make lib|cli|tui  - Build one piece"
+	@echo "  make              - Build libprism.a and prism-cli"
+	@echo "  make lib|cli      - Build one piece"
 	@echo "  make gui          - Build prism-gui (needs raylib; RAYLIB_DIR=... for a source build)"
 	@echo "  make test         - Build and run every tests/test_*.c"
 	@echo "  make debug        - Clean build + tests with ASan & UBSan (alias: sanitize)"

@@ -73,7 +73,7 @@ static void write_bursts(FILE *fp, const sim_t *s, const pcb_t *p) {
 static void write_settings(FILE *fp, const sim_t *s) {
     int frames = s->configured_frames > 0 ? s->configured_frames : s->total_frames;
 
-    fprintf(fp, "# PRISM scenario (load with prism-cli --workload, prism-tui, or prism-gui)\n");
+    fprintf(fp, "# PRISM scenario (load with prism-cli --workload or prism-gui)\n");
     fprintf(fp, "cores %d\n", s->num_cores);
     fprintf(fp, "frames %d\n", frames);
     fprintf(fp, "disk_latency %d\n", s->disk_latency);
@@ -108,8 +108,6 @@ static void write_affinity(FILE *fp, uint8_t mask) {
 static void write_process(FILE *fp, const sim_t *s, const pcb_t *p) {
     fprintf(fp, "proc %s arrival=%" PRIu64, p->name, p->arrival_tick);
     if (p->base_priority) fprintf(fp, " priority=%u", p->base_priority);
-    if (p->period) fprintf(fp, " period=%u jobs=%u", p->period, p->num_jobs);
-    if (p->period && p->relative_deadline != p->period) fprintf(fp, " deadline=%u", p->relative_deadline);
     if (p->affinity_mask) write_affinity(fp, p->affinity_mask);
     if (p->parent_pid >= 0 && s->procs[p->parent_pid].state != PROC_UNUSED) fprintf(fp, " parent=%s", s->procs[p->parent_pid].name);
 

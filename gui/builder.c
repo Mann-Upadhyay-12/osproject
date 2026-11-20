@@ -9,7 +9,7 @@
 #define BID(n) (1000 + (n))
 
 #define DIALOG_W        600
-#define DIALOG_H        740
+#define DIALOG_H        660
 #define VISIBLE_BURSTS  7
 #define BURST_ROW_H     32.0f
 #define IPC_SEND_DATA   100
@@ -129,9 +129,6 @@ void builder_open_edit(gui_t *g, int pid) {
     snprintf(b->name, sizeof(b->name), "%s", spec.name);
     b->arrival = (int)spec.arrival;
     b->priority = spec.priority;
-    b->period = spec.period;
-    b->deadline = spec.deadline != spec.period ? spec.deadline : 0;
-    b->jobs = spec.period ? spec.jobs : 1;
     for (int c = 0; c < PRISM_MAX_CORES; c++) b->affinity[c] = (spec.affinity >> c) & 1u;
     b->parent = spec.parent;
 
@@ -183,11 +180,6 @@ static bool builder_to_spec(gui_t *g, proc_spec_t *spec) {
         if (b->affinity[c]) spec->affinity |= (uint8_t)(1u << c);
     }
     spec->parent = (int16_t)b->parent;
-    if (b->period > 0) {
-        spec->period = (uint16_t)b->period;
-        spec->deadline = (uint16_t)b->deadline;
-        spec->jobs = (uint16_t)(b->jobs > 0 ? b->jobs : 1);
-    }
     copy_bursts_to_spec(b, spec);
 
     int pid_guess = b->edit_pid >= 0 ? b->edit_pid : g->sim->num_processes;
@@ -284,25 +276,6 @@ static float draw_identity_fields(gui_t *g, float x, float y) {
     ui_text_field(BID(1), (Rectangle){x, y, 240, 28}, b->name, sizeof(b->name));
     ui_int_field(BID(2), (Rectangle){x + 260, y, 140, 28}, &b->arrival, earliest_arrival, 100000);
     ui_int_field(BID(3), (Rectangle){x + 420, y, 140, 28}, &b->priority, 0, 9);
-    return y + 40;
-}
-
-static float draw_periodic_fields(builder_t *b, float x, float y) {
-    bool periodic = b->period > 0;
-    ui_text(x, y, 14, UI_TEXT_DIM, "Period (0 = not periodic)");
-    if (periodic) {
-        ui_text(x + 260, y, 14, UI_TEXT_DIM, "Deadline (0 = period)");
-        ui_text(x + 420, y, 14, UI_TEXT_DIM, "Jobs");
-    }
-    y += 18;
-
-    ui_int_field(BID(5), (Rectangle){x, y, 240, 28}, &b->period, 0, 10000);
-    if (periodic) {
-        ui_int_field(BID(6), (Rectangle){x + 260, y, 140, 28}, &b->deadline, 0, 10000);
-        ui_int_field(BID(7), (Rectangle){x + 420, y, 140, 28}, &b->jobs, 1, 1000);
-    } else {
-        ui_text(x + 260, y + 6, 13, UI_TEXT_DIM, "a periodic task repeats its bursts every period");
-    }
     return y + 40;
 }
 
@@ -510,7 +483,6 @@ void builder_draw(gui_t *g) {
     float y = dialog.y + 52;
 
     y = draw_identity_fields(g, x, y);
-    y = draw_periodic_fields(b, x, y);
     y = draw_affinity_fields(g, x, y);
     y = draw_parent_field(g, x, y);
     y = draw_pages_field(b, x, y, width);

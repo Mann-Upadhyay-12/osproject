@@ -414,16 +414,6 @@ static const sched_ops_t SCHEDULERS[SCHED_COUNT] = {
         .init = no_init, .on_ready = bfs_on_ready, .pick_next = bfs_pick_next,
         .on_tick = bfs_on_tick, .on_block = no_block
     },
-    [SCHED_RM] = {
-        .policy = SCHED_RM, .name = "RateMonotonic", .key = "rm",
-        .init = no_init, .on_ready = rm_on_ready, .pick_next = rm_pick_next,
-        .on_tick = rm_on_tick, .on_block = no_block
-    },
-    [SCHED_EDF] = {
-        .policy = SCHED_EDF, .name = "EDF", .key = "edf",
-        .init = no_init, .on_ready = edf_on_ready, .pick_next = edf_pick_next,
-        .on_tick = edf_on_tick, .on_block = no_block
-    },
     [SCHED_SMP] = {
         .policy = SCHED_SMP, .name = "SMP", .key = "smp",
         .init = smp_init, .on_ready = smp_on_ready, .pick_next = smp_pick_next,

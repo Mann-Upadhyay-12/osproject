@@ -19,9 +19,6 @@ typedef struct {
     char      name[PRISM_MAX_NAME_LEN];
     tick_t    arrival;
     uint16_t  priority;
-    uint16_t  period;
-    uint16_t  deadline;
-    uint16_t  jobs;
     uint8_t   affinity;
     int16_t   parent;
     uint16_t  num_bursts;
