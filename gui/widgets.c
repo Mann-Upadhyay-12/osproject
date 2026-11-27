@@ -515,28 +515,6 @@ bool ui_checkbox(int id, Rectangle r, const char *label, bool *value) {
     return toggled;
 }
 
-bool ui_slider(int id, Rectangle r, float *value, float min, float max) {
-    if (clicked(r)) U.active_drag = id;
-    bool changed = false;
-    if (U.active_drag == id) {
-        float fraction = (GetMouseX() - r.x) / r.width;
-        if (fraction < 0) fraction = 0;
-        if (fraction > 1) fraction = 1;
-        float dragged = min + fraction * (max - min);
-        changed = dragged != *value;
-        *value = dragged;
-        U.mouse_used = true;
-    }
-
-    float fraction = (*value - min) / (max - min);
-    float track_y = r.y + r.height / 2 - 3;
-    bool highlighted = hot(r) || U.active_drag == id;
-    DrawRectangleRounded((Rectangle){r.x, track_y, r.width, 6}, 1, 4, UI_BORDER);
-    DrawRectangleRounded((Rectangle){r.x, track_y, r.width * fraction, 6}, 1, 4, UI_ACCENT);
-    DrawCircle((int)(r.x + r.width * fraction), (int)(r.y + r.height / 2), 7, highlighted ? UI_TEXT : UI_TEXT_DIM);
-    return changed;
-}
-
 float ui_text_wrapped(float x, float y, float w, float size, Color c, const char *s) {
     return wrap_text(x, y, w, size, c, s, true);
 }

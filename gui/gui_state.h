@@ -49,7 +49,6 @@ typedef struct {
 
 typedef struct {
     bool            open;
-    bool            inject;
     int             edit_pid;
     char            name[PRISM_MAX_NAME_LEN];
     int             arrival;
@@ -65,7 +64,6 @@ typedef struct {
 typedef enum { MODE_EDIT = 0, MODE_RUN } gui_mode_t;
 typedef enum { VIEW_SIM = 0, VIEW_COMPARE } gui_view_t;
 
-typedef enum { LTAB_EXPLAIN = 0, LTAB_EVENTS, LTAB_COUNT } left_tab_t;
 typedef enum { MTAB_GANTT = 0, MTAB_STATES, MTAB_TABLE, MTAB_COUNT } mid_tab_t;
 
 typedef struct {
@@ -82,7 +80,6 @@ typedef struct gui {
     layout_t    layout;
     gui_mode_t  mode;
     bool        playing;
-    float       speed;
     double      tick_accumulator;
 
     Camera2D    camera;
@@ -98,9 +95,6 @@ typedef struct gui {
 
     sim_event_t events[GUI_EV_CAP];
     uint32_t    events_start, events_len;
-    float       events_scroll;
-    bool        hide_page_hits;
-    int         events_filter_pid;
 
     uint8_t     state_history[GUI_HIST_TICKS][PRISM_MAX_PROCESSES];
     int8_t      core_history[GUI_HIST_TICKS][PRISM_MAX_CORES];
@@ -112,7 +106,7 @@ typedef struct gui {
     bool        replaying;
 
     gui_view_t  view;
-    int         left_tab, mid_tab;
+    int         mid_tab;
     struct compare *compare;
 
     token_t     tokens[GUI_MAX_TOKENS];
@@ -174,7 +168,6 @@ void panels_init(void);
 void panel_toolbar(gui_t *g, Rectangle r);
 void panel_palette(gui_t *g, Rectangle r);
 void panel_inspector(gui_t *g, Rectangle r);
-void panel_events(gui_t *g, Rectangle r);
 void panel_bottom_left(gui_t *g, Rectangle r);
 void panel_bottom_mid(gui_t *g, Rectangle r);
 void panel_metrics(gui_t *g, Rectangle r);
@@ -222,7 +215,7 @@ void compare_mark_dirty(gui_t *g);
 void compare_view(gui_t *g, Rectangle r);
 void compare_setup_args(gui_t *g, const char *mode);
 
-void builder_open_new(gui_t *g, bool inject);
+void builder_open_new(gui_t *g);
 void builder_open_edit(gui_t *g, int pid);
 void builder_template(gui_t *g, int which);
 void builder_draw(gui_t *g);

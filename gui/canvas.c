@@ -225,7 +225,7 @@ static void drop_palette_item(gui_t *g, bool in_canvas, Vector2 world) {
     if (g->palette_drag < 0 || !IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) return;
 
     if (in_canvas) {
-        if (g->palette_drag == NODE_PROC) builder_open_new(g, g->mode == MODE_RUN);
+        if (g->palette_drag == NODE_PROC) builder_open_new(g);
         else gui_add_sys_node(g, g->palette_drag, world);
     }
     g->palette_drag = -1;

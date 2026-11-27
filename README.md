@@ -295,12 +295,12 @@ The GUI design is in `GUI_PLAN.md`.
 A "Packet Tracer for processes": build an OS scenario on a canvas, then run it and watch processes move through the system.
 
 - **Build:** drag *Process*, *Ready Queue*, *Scheduler*, *CPU*, *Memory* and *Disk / I-O* from the palette. The Process Builder scripts each process: name, arrival, priority, CPU/I-O bursts and page references. It also has templates (CPU-bound, I/O-bound, interactive, memory hog) and a seeded Random option.
-- **Run:** Run/Pause (Space), Step to the next event (N), single tick (T), **Back one tick (B)**, speed slider, Reset (R). Each transition becomes a token travelling along the links. Memory frames flash on load (green) and eviction (red). Clicking the Gantt chart or the state timeline jumps to that tick (the run is deterministic, so rewinding = replaying from 0).
+- **Run:** Run/Pause (Space), Step to the next event (N), single tick (T), **Back one tick (B)**, Reset (R). Run plays at a fixed 4 ticks per second. Each transition becomes a token travelling along the links. Memory frames flash on load (green) and eviction (red). Clicking the Gantt chart or the state timeline jumps to that tick (the run is deterministic, so rewinding = replaying from 0).
 - **Explain:** every decision is narrated as it happens, with the reason the algorithm used: "SJF picks P2 for core 0: shortest next CPU burst (4 ticks). Still waiting: P3=9, P4=5", "RAM is full. LRU evicts page 3 of P1 from frame 2: it is the least recently used (last use t12)". The newest sentences also appear over the canvas. The Scheduler and Memory inspectors show a card for the current algorithm (rule, preemptive or not, strengths, weaknesses).
-- **Interact while running:** inject a new process (it arrives *now*), switch the scheduler or replacement policy live, change disk latency.
+- **Interact while running:** switch the scheduler or replacement policy live, change disk latency. Processes are added in edit mode only (Reset first).
 - **Inspect:** click any node for its PCB, burst progress, page table, queues, frame table and controls.
-- **Panels:** Explain / Event list on the left; textbook CPU Gantt chart, per-process state timeline and the **results table** (arrival, CPU, start, finish, turnaround, waiting, response, faults, with averages) in the middle; live metrics with a thrashing flag and the trace hash on the right.
-- **Files:** Save/Load (Ctrl+S / Ctrl+O), test cases from `workloads/`, or drag a file onto the window. Scenario files include the node layout and still run in `prism-cli`. Loading a bundled test case points Save at `my_<name>.txt`, so the presets are never overwritten.
+- **Panels:** Explain on the left; textbook CPU Gantt chart, per-process state timeline and the **results table** (arrival, CPU, start, finish, turnaround, waiting, response, faults, with averages) in the middle; live metrics with a thrashing flag and the trace hash on the right.
+- **Files:** open a scenario from the command line (`./prism-gui workloads/<name>.txt`), by dropping a file onto the window, or with **Open** in the Compare view; Ctrl+S saves. Scenario files include the node layout and still run in `prism-cli`. Loading a bundled test case points Ctrl+S at `my_<name>.txt`, so the presets are never overwritten.
 
 ### Compare view (Tab)
 
@@ -326,7 +326,7 @@ make -C ~/raylib/src PLATFORM=PLATFORM_DESKTOP && make gui RAYLIB_DIR=~/raylib
 ./prism-gui workloads/mixed_demo.txt
 ```
 
-`./prism-gui FILE --ticks N --select NODE --shot out.png` renders one frame to a PNG and exits (used for screenshots and headless smoke tests under Xvfb); it prints the final tick and trace hash. Other flags: `--tab explain|events|gantt|states|table`, `--compare sched|vm` (open the Compare view), `--back N` (rewind N ticks after `--ticks`, to check that replay is exact).
+`./prism-gui FILE --ticks N --select NODE --shot out.png` renders one frame to a PNG and exits (used for screenshots and headless smoke tests under Xvfb); it prints the final tick and trace hash. Other flags: `--tab gantt|states|table`, `--compare sched|vm` (open the Compare view), `--back N` (rewind N ticks after `--ticks`, to check that replay is exact).
 
 ## Interactive Dashboard (`prism-tui`)
 

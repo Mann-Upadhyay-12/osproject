@@ -19,7 +19,6 @@ void gui_status(gui_t *g, bool bad, const char *fmt, ...) {
 
 void gui_reset_view_state(gui_t *g) {
     g->events_start = g->events_len = 0;
-    g->events_scroll = 0;
     g->history_len = 0;
     g->tick_accumulator = 0;
     explain_clear(g);
@@ -232,7 +231,7 @@ void gui_load(gui_t *g, const char *path) {
     enter_fresh_edit_mode(g);
 
     if (is_preset) {
-        gui_status(g, false, "Loaded test case %s (Save writes %s, the preset stays untouched)", GetFileNameWithoutExt(path), g->path);
+        gui_status(g, false, "Loaded test case %s (Ctrl+S writes %s, the preset stays untouched)", GetFileNameWithoutExt(path), g->path);
     } else {
         gui_status(g, false, "Loaded %s", path);
     }
@@ -303,6 +302,7 @@ static void pick_copy_name(const sim_t *s, proc_spec_t *spec) {
 }
 
 void gui_duplicate_process(gui_t *g, int pid) {
+    if (g->mode != MODE_EDIT) return;
     proc_spec_t spec;
     if (sim_get_process_spec(g->sim, pid, &spec) != SIM_OK) return;
     pick_copy_name(g->sim, &spec);
@@ -314,7 +314,7 @@ void gui_duplicate_process(gui_t *g, int pid) {
     }
     canvas_place_process(g, copy);
     g->selected = (node_ref_t){NODE_PROC, copy};
-    gui_status(g, false, g->mode == MODE_RUN ? "Duplicated as %s (arrives now)" : "Duplicated as %s", spec.name);
+    gui_status(g, false, "Duplicated as %s", spec.name);
 }
 
 static void spec_from_builder(const gui_t *g, proc_spec_t *spec) {
@@ -329,11 +329,12 @@ static void spec_from_builder(const gui_t *g, proc_spec_t *spec) {
 }
 
 void gui_random_processes(gui_t *g, int count) {
+    if (g->mode != MODE_EDIT) return;
     int added = 0;
     for (int i = 0; i < count; i++) {
-        builder_open_new(g, g->mode == MODE_RUN);
+        builder_open_new(g);
         builder_template(g, RANDOM_TEMPLATE);
-        if (g->mode == MODE_EDIT) g->builder.arrival = (int)(g->builder.rng % RANDOM_ARRIVAL_RANGE);
+        g->builder.arrival = (int)(g->builder.rng % RANDOM_ARRIVAL_RANGE);
 
         proc_spec_t spec;
         spec_from_builder(g, &spec);

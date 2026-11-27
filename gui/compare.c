@@ -421,6 +421,5 @@ void cmp_open_in_sim(gui_t *g, int case_idx, int alg) {
     gui_enter_edit(g);
     g->view = VIEW_SIM;
     g->selected = (node_ref_t){c->mode == CMP_SCHED ? NODE_SCHED : NODE_MEMORY, 0};
-    g->left_tab = LTAB_EXPLAIN;
     gui_status(g, false, "Opened %s with %s: press Step (N) to follow each decision", k->label, cmp_alg_name(c, alg));
 }

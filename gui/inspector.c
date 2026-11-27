@@ -24,7 +24,10 @@ static bool draw_process_actions(gui_t *g, int pid, cursor_t *c) {
     float button_w = (c->w - 12) / 3;
 
     if (ui_button_ex(200, (Rectangle){c->x, c->y, button_w, 26}, "Edit", editable, false)) builder_open_edit(g, pid);
-    if (ui_button(201, (Rectangle){c->x + button_w + 6, c->y, button_w, 26}, "Duplicate")) gui_duplicate_process(g, pid);
+    bool editing = g->mode == MODE_EDIT;
+    if (ui_button_ex(201, (Rectangle){c->x + button_w + 6, c->y, button_w, 26}, "Duplicate", editing, false)) {
+        gui_duplicate_process(g, pid);
+    }
     if (ui_button_ex(202, (Rectangle){c->x + 2 * (button_w + 6), c->y, button_w, 26}, "Delete", deletable, false)) {
         gui_delete_node(g, (node_ref_t){NODE_PROC, pid});
         return false;
@@ -278,11 +281,11 @@ static void inspect_disk(sim_t *s, cursor_t *c) {
 
 static void inspect_scenario(const sim_t *s, cursor_t *c) {
     static const char *help[] = {
-        "1. Pick a test case (toolbar) or drag a Process from the palette (A) and script its bursts.",
+        "1. Open a test case (prism-gui workloads/<name>.txt, or drop a file on the window) or drag a Process from the palette (A) and script its bursts.",
         "2. Click a node to inspect it: the Scheduler and Memory nodes explain their algorithm.",
         "3. Step (N) one decision at a time and read \"What just happened\". Back (B) undoes a tick; "
         "click the Gantt chart to jump to any tick.",
-        "4. While running, inject a process or switch policies live.",
+        "4. While running, switch the scheduler or replacement policy live.",
         "5. Compare (Tab) runs every algorithm on the same test cases side by side.",
     };
 

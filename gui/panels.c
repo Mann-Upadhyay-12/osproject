@@ -6,8 +6,7 @@
 #include <string.h>
 
 #define TOOLBAR_H         30
-#define EVENT_ROW_H       17
-#define MAX_EVENT_ROWS    64
+#define EXPLAIN_HEADER_H  27
 #define THRASH_WINDOW     40
 #define THRASH_MIN_REFS   20
 #define THRASH_PERCENT    40
@@ -59,16 +58,12 @@ static float draw_playback_controls(gui_t *g, float x, float y) {
     if (ui_button(4, (Rectangle){x, y, 56, TOOLBAR_H}, "Reset")) gui_enter_edit(g);
     x += 64;
 
-    ui_text(x, y - 2, 12, UI_TEXT_DIM, "speed %.0f ticks/s", g->speed);
-    ui_slider(5, (Rectangle){x, y + 12, 110, 18}, &g->speed, 1, 60);
-    x += 122;
-
     ui_text(x, y - 2, 12, UI_TEXT_DIM, "tick");
     ui_text(x, y + 11, 18, g->mode == MODE_RUN ? UI_GOOD : UI_TEXT, "%" PRIu64, (uint64_t)s->tick);
     return x + 56;
 }
 
-static float draw_policy_pickers(gui_t *g, float x, float y) {
+static void draw_policy_pickers(gui_t *g, float x, float y) {
     sim_t *s = g->sim;
 
     int sched = (int)s->sched_policy;
@@ -85,28 +80,6 @@ static float draw_policy_pickers(gui_t *g, float x, float y) {
         sim_set_repl(s, repl_get_ops((repl_policy_t)repl)->key);
         gui_status(g, false, "Replacement -> %s", g_repl_items[repl]);
     }
-    return x + 108;
-}
-
-static void draw_file_controls(gui_t *g, Rectangle bar, float x, float y) {
-    ui_text(x, y - 2, 12, UI_TEXT_DIM, "test case");
-    int preset = g->preset_selected;
-    if (ui_dropdown(10, (Rectangle){x, y + 11, 130, 22}, g->preset_items, g->num_presets + 1, &preset)) {
-        g->preset_selected = preset;
-        if (preset == 0) gui_new_scenario(g);
-        else gui_load(g, g->presets[preset - 1]);
-    }
-    x += 138;
-
-    ui_text(x, y - 2, 12, UI_TEXT_DIM, "file");
-    float field_w = bar.x + bar.width - x - 132;
-    if (field_w < 80) field_w = 80;
-    ui_text_field(11, (Rectangle){x, y + 11, field_w, 22}, g->path, sizeof(g->path));
-    x += field_w + 6;
-
-    if (ui_button(12, (Rectangle){x, y, 58, TOOLBAR_H}, "Load")) gui_load(g, g->path);
-    x += 62;
-    if (ui_button(13, (Rectangle){x, y, 58, TOOLBAR_H}, "Save")) gui_save(g, g->path);
 }
 
 void panel_toolbar(gui_t *g, Rectangle r) {
@@ -123,14 +96,7 @@ void panel_toolbar(gui_t *g, Rectangle r) {
     }
 
     x = draw_playback_controls(g, x, y);
-    x = draw_policy_pickers(g, x, y);
-
-    if (ui_button(8, (Rectangle){x, y, 92, TOOLBAR_H}, g->mode == MODE_RUN ? "Inject proc" : "+ Process")) {
-        builder_open_new(g, g->mode == MODE_RUN);
-    }
-    x += 100;
-
-    draw_file_controls(g, r, x, y);
+    draw_policy_pickers(g, x, y);
 }
 
 static float draw_state_legend(float x, float y) {
@@ -154,14 +120,15 @@ static float draw_state_legend(float x, float y) {
 static void draw_key_help(float x, float y, float bottom) {
     static const char *keys[] = {
         "Space  run / pause", "N  step to next event", "T  one tick forward",
-        "B  one tick back", "R  reset to edit", "A  add / inject process",
+        "B  one tick back", "R  reset to edit", "A  add process (edit)",
         "Tab  Simulate / Compare", "Del  delete selected", "F  fit view",
-        "Ctrl+S / Ctrl+O  save/load", "wheel zoom, mid-drag pan"
+        "Ctrl+S  save scenario", "wheel zoom, mid-drag pan"
     };
+    const int num_keys = (int)(sizeof(keys) / sizeof(keys[0]));
 
     ui_text(x, y, 13, UI_TEXT_DIM, "Keys");
     y += 18;
-    for (int i = 0; i < 11 && y < bottom - 16; i++) {
+    for (int i = 0; i < num_keys && y < bottom - 16; i++) {
         ui_text(x, y, 12, UI_TEXT_DIM, "%s", keys[i]);
         y += 16;
     }
@@ -175,13 +142,14 @@ void panel_palette(gui_t *g, Rectangle r) {
     ui_text(x, y, 12, UI_TEXT_DIM, "drag onto the canvas");
     y += 20;
 
-    if (ui_button(100, (Rectangle){x, y, w, 34}, "Process")) g->palette_drag = NODE_PROC;
+    bool editing = g->mode == MODE_EDIT;
+    if (ui_button_ex(100, (Rectangle){x, y, w, 34}, "Process", editing, false)) g->palette_drag = NODE_PROC;
     y += 38;
-    if (ui_button(99, (Rectangle){x, y, w, 26}, "+ 5 random")) gui_random_processes(g, 5);
+    if (ui_button_ex(99, (Rectangle){x, y, w, 26}, "+ 5 random", editing, false)) gui_random_processes(g, 5);
     y += 34;
 
     for (int k = 0; k < NODE_SYS_COUNT; k++) {
-        bool can_add = !gui_has_node(g, k) && g->mode == MODE_EDIT;
+        bool can_add = !gui_has_node(g, k) && editing;
         if (ui_button_ex(101 + k, (Rectangle){x, y, w, 30}, g_sys_titles[k], can_add, false)) g->palette_drag = k;
         y += 36;
     }
@@ -225,99 +193,6 @@ Color event_color(event_type_t type) {
     }
 }
 
-static void describe_event(const gui_t *g, const sim_event_t *e, char *out, size_t size) {
-    switch (e->type) {
-        case EVENT_PROC_DISPATCH:    snprintf(out, size, "on core %d", e->core_id); break;
-        case EVENT_PROC_BLOCK_IO:    snprintf(out, size, "I/O for %d ticks", e->detail1); break;
-        case EVENT_PAGE_ACCESS:      snprintf(out, size, "page %d hit (frame %d)", e->detail1, e->detail2); break;
-        case EVENT_PAGE_FAULT:       snprintf(out, size, "page %d not resident", e->detail1); break;
-        case EVENT_PROC_BLOCK_FAULT: snprintf(out, size, "waits %d ticks for page %d", g->sim->disk_latency, e->detail1); break;
-        case EVENT_PROC_WAKE_FAULT:  snprintf(out, size, "page %d loaded", e->detail1); break;
-        case EVENT_PAGE_EVICT:       snprintf(out, size, "page %d evicted from frame %d", e->detail1, e->detail2); break;
-        case EVENT_RAM_SHRUNK:       snprintf(out, size, "%d frames", e->detail1); break;
-        default:                     out[0] = '\0'; break;
-    }
-}
-
-static bool event_visible(const gui_t *g, const sim_event_t *e) {
-    if (g->hide_page_hits && e->type == EVENT_PAGE_ACCESS) return false;
-    if (g->events_filter_pid >= 0 && e->pid != g->events_filter_pid) return false;
-    return true;
-}
-
-static void draw_event_filters(gui_t *g, Rectangle r) {
-    bool only_selected = g->events_filter_pid >= 0;
-    ui_checkbox(500, (Rectangle){r.x + 8, r.y + 3, 120, 18}, "hide page hits", &g->hide_page_hits);
-    if (ui_checkbox(501, (Rectangle){r.x + 140, r.y + 3, 160, 18}, "selected process only", &only_selected)) {
-        bool process_selected = g->selected.kind == NODE_PROC;
-        g->events_filter_pid = only_selected && process_selected ? g->selected.pid : -1;
-    }
-}
-
-static int collect_visible_events(gui_t *g, int max_rows, int out[]) {
-    int skip = (int)g->events_scroll;
-    int count = 0;
-
-    for (int i = (int)g->events_len - 1; i >= 0 && count < max_rows && count < MAX_EVENT_ROWS; i--) {
-        if (!event_visible(g, event_at(g, i))) continue;
-        if (skip > 0) {
-            skip--;
-            continue;
-        }
-        out[count++] = i;
-    }
-
-    bool scrolled_past_end = count < max_rows && g->events_scroll > 0 && skip > 0;
-    if (scrolled_past_end) g->events_scroll -= (float)skip;
-    return count;
-}
-
-static void draw_event_row(gui_t *g, const sim_event_t *e, Rectangle body, float y) {
-    Rectangle row = {body.x, y, body.width, EVENT_ROW_H};
-    bool hovered = CheckCollisionPointRec(GetMousePosition(), row) && ui_content_input();
-    bool has_process = e->pid >= 0 && e->pid < g->sim->num_processes;
-
-    if (hovered) {
-        DrawRectangleRec(row, UI_PANEL_HI);
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && has_process) {
-            g->selected = (node_ref_t){NODE_PROC, e->pid};
-            g->playing = false;
-        }
-    }
-
-    char detail[96];
-    describe_event(g, e, detail, sizeof(detail));
-    ui_text(body.x + 8, y + 1, 13, UI_TEXT_DIM, "%5" PRIu64, (uint64_t)e->tick);
-    ui_text(body.x + 56, y + 1, 13, event_color(e->type), "%s", event_type_str(e->type));
-    if (e->pid >= 0) DrawRectangle((int)body.x + 170, (int)y + 5, 8, 8, proc_color(e->pid));
-    ui_text(body.x + 184, y + 1, 13, UI_TEXT, "%s", has_process ? g->sim->procs[e->pid].name : "-");
-    ui_text(body.x + 290, y + 1, 13, UI_TEXT_DIM, "%s", detail);
-}
-
-void panel_events(gui_t *g, Rectangle r) {
-    draw_event_filters(g, r);
-
-    Rectangle body = {r.x, r.y + 24, r.width, r.height - 24};
-    int max_rows = (int)(body.height / EVENT_ROW_H);
-    if (CheckCollisionPointRec(GetMousePosition(), body)) {
-        g->events_scroll += GetMouseWheelMove() * 3;
-        if (g->events_scroll < 0) g->events_scroll = 0;
-    }
-
-    int visible[MAX_EVENT_ROWS];
-    int count = collect_visible_events(g, max_rows, visible);
-
-    ui_scissor_push(body);
-    for (int k = 0; k < count; k++) {
-        float y = body.y + body.height - (k + 1) * EVENT_ROW_H;
-        draw_event_row(g, event_at(g, visible[k]), body, y);
-    }
-    if (g->events_len == 0) ui_text(body.x + 10, body.y + 8, 14, UI_TEXT_DIM, "No events yet: press Run or Step.");
-    ui_scissor_pop();
-
-    if (g->events_scroll > 0) ui_text(r.x + r.width - 120, r.y + 4, 12, UI_WARN, "scrolled (wheel)");
-}
-
 static Rectangle tab_pane(Rectangle r, int first_id, const char *const *names, int count, int *tab) {
     ui_claim_rect(r);
     ui_panel(r, NULL);
@@ -333,11 +208,10 @@ static Rectangle tab_pane(Rectangle r, int first_id, const char *const *names, i
 }
 
 void panel_bottom_left(gui_t *g, Rectangle r) {
-    static const char *names[LTAB_COUNT] = {"Explain", "Event list"};
-    Rectangle body = tab_pane(r, 520, names, LTAB_COUNT, &g->left_tab);
-
-    if (g->left_tab == LTAB_EXPLAIN) panel_explain(g, body);
-    else panel_events(g, body);
+    ui_claim_rect(r);
+    ui_panel(r, "Explain");
+    Rectangle body = {r.x + 1, r.y + EXPLAIN_HEADER_H, r.width - 2, r.height - EXPLAIN_HEADER_H - 1};
+    panel_explain(g, body);
 }
 
 void panel_bottom_mid(gui_t *g, Rectangle r) {
@@ -413,7 +287,7 @@ static int build_menu(const gui_t *g, node_ref_t n, menu_item_t items[3]) {
         bool deletable = p->state == PROC_NEW || p->state == PROC_TERMINATED;
 
         if (editable) items[count++] = (menu_item_t){"Edit...", ACTION_EDIT};
-        items[count++] = (menu_item_t){"Duplicate", ACTION_DUPLICATE};
+        if (g->mode == MODE_EDIT) items[count++] = (menu_item_t){"Duplicate", ACTION_DUPLICATE};
         if (deletable) items[count++] = (menu_item_t){"Delete", ACTION_DELETE};
     } else if (g->mode == MODE_EDIT) {
         items[count++] = (menu_item_t){"Delete", ACTION_DELETE};

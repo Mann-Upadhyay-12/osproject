@@ -385,8 +385,7 @@ static uint32_t first_of_latest_tick(const gui_t *g, tick_t tick) {
 }
 
 void explain_draw_latest(gui_t *g, Rectangle canvas) {
-    bool too_fast = g->playing && g->speed > 6;
-    if (g->narration_len == 0 || too_fast) return;
+    if (g->narration_len == 0) return;
 
     tick_t tick = narration_at(g, g->narration_len - 1)->tick;
     bool stale = tick + 1 < g->sim->tick;

@@ -8,6 +8,9 @@
 #define MAX_STEPS_PER_FRAME 200
 #define STATUS_VISIBLE_S   8
 #define STATUS_FADE_S      6
+#define RUN_TICKS_PER_S    4
+#define TOKEN_SECONDS      0.225f
+#define SHOT_TOKEN_SECONDS 0.45f
 
 #define TOOLBAR_H   48.0f
 #define PALETTE_W   170.0f
@@ -80,7 +83,7 @@ static void handle_simulation_keys(gui_t *g, bool *space_used) {
     if (IsKeyPressed(KEY_T) || IsKeyPressed(KEY_RIGHT)) step_one_tick(g);
     if (IsKeyPressed(KEY_B) || IsKeyPressed(KEY_LEFT)) gui_step_back(g);
     if (IsKeyPressed(KEY_R)) gui_enter_edit(g);
-    if (IsKeyPressed(KEY_A)) builder_open_new(g, g->mode == MODE_RUN);
+    if (IsKeyPressed(KEY_A)) builder_open_new(g);
     if (IsKeyPressed(KEY_F)) gui_fit_view(g);
     if (IsKeyPressed(KEY_G)) g->snap = !g->snap;
 
@@ -98,7 +101,6 @@ static void handle_keys(gui_t *g, bool *space_used) {
 
     if (ctrl_down()) {
         if (IsKeyPressed(KEY_S)) gui_save(g, g->path);
-        else if (IsKeyPressed(KEY_O)) gui_load(g, g->path);
         return;
     }
     if (IsKeyPressed(KEY_TAB)) {
@@ -108,17 +110,10 @@ static void handle_keys(gui_t *g, bool *space_used) {
     if (g->view == VIEW_SIM) handle_simulation_keys(g, space_used);
 }
 
-static void update_anim_duration(gui_t *g) {
-    g->anim_duration = 0.9f / g->speed;
-    if (g->anim_duration > 0.45f) g->anim_duration = 0.45f;
-    if (g->speed > 30) g->anim_duration = 0;
-}
-
 static void advance(gui_t *g, float dt) {
-    update_anim_duration(g);
     if (!g->playing) return;
 
-    g->tick_accumulator += dt * g->speed;
+    g->tick_accumulator += dt * RUN_TICKS_PER_S;
     for (int steps = 0; g->tick_accumulator >= 1.0 && steps < MAX_STEPS_PER_FRAME; steps++) {
         gui_step_tick(g);
         g->tick_accumulator -= 1.0;
@@ -212,7 +207,7 @@ static void frame(gui_t *g, float dt, bool *space_used) {
 
 static void print_usage(void) {
     printf("usage: prism-gui [scenario] [--shot out.png] [--ticks N] [--select NODE] [--builder]\n"
-           "                 [--tab explain|events|gantt|states|table] [--compare sched|vm] [--back N]\n");
+           "                 [--tab gantt|states|table] [--compare sched|vm] [--back N]\n");
 }
 
 static bool parse_args(int argc, char **argv, gui_args_t *a) {
@@ -247,10 +242,8 @@ static gui_t *create_gui(void) {
         return NULL;
     }
 
-    g->speed = 4;
+    g->anim_duration = TOKEN_SECONDS;
     g->snap = true;
-    g->hide_page_hits = true;
-    g->events_filter_pid = -1;
     g->palette_drag = -1;
     g->dragged.kind = g->selected.kind = g->hovered.kind = NODE_NONE;
     g->camera.zoom = 1;
@@ -297,13 +290,9 @@ static void select_node_by_name(gui_t *g, const char *name) {
 }
 
 static void select_tab_by_name(gui_t *g, const char *name) {
-    static const char *left_tabs[] = {"explain", "events"};
-    static const char *mid_tabs[] = {"gantt", "states", "table"};
+    static const char *mid_tabs[MTAB_COUNT] = {"gantt", "states", "table"};
 
-    for (int i = 0; i < 2; i++) {
-        if (strcmp(name, left_tabs[i]) == 0) g->left_tab = i;
-    }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < MTAB_COUNT; i++) {
         if (strcmp(name, mid_tabs[i]) == 0) g->mid_tab = i;
     }
 }
@@ -317,7 +306,7 @@ static void apply_startup_args(gui_t *g, const gui_args_t *a) {
         for (int i = 0; i < a->back; i++) gui_step_back(g);
     }
     if (a->select) select_node_by_name(g, a->select);
-    if (a->open_builder) builder_open_new(g, g->mode == MODE_RUN);
+    if (a->open_builder) builder_open_new(g);
     if (a->tab) select_tab_by_name(g, a->tab);
     if (a->compare_mode) compare_setup_args(g, a->compare_mode);
 }
@@ -328,7 +317,7 @@ static bool take_screenshot(gui_t *g, const gui_args_t *a) {
 
     if (a->ticks > 0 && a->back == 0) {
         anim_clear(g);
-        g->anim_duration = 0.45f;
+        g->anim_duration = SHOT_TOKEN_SECONDS;
         g->anim_now = GetTime();
         gui_step_tick(g);
         WaitTime(0.2);

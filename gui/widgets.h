@@ -44,7 +44,6 @@ bool  ui_text_field(int id, Rectangle r, char *buf, size_t cap);
 bool  ui_int_field(int id, Rectangle r, int *value, int min, int max);
 bool  ui_dropdown(int id, Rectangle r, const char *const *items, int count, int *selected);
 bool  ui_checkbox(int id, Rectangle r, const char *label, bool *value);
-bool  ui_slider(int id, Rectangle r, float *value, float min, float max);
 void  ui_panel(Rectangle r, const char *title);
 
 #endif

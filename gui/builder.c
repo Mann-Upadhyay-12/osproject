@@ -102,12 +102,14 @@ static void reset_builder(builder_t *b, uint64_t rng) {
     b->edit_pid = -1;
 }
 
-void builder_open_new(gui_t *g, bool inject) {
+void builder_open_new(gui_t *g) {
+    if (g->mode != MODE_EDIT) {
+        gui_status(g, true, "Processes can only be added in edit mode: press Reset (R) first");
+        return;
+    }
     builder_t *b = &g->builder;
     reset_builder(b, b->rng ? b->rng : 0x9e3779b97f4a7c15ULL);
-    b->inject = inject;
     unique_name(g, "P", b->name, sizeof(b->name));
-    b->arrival = inject ? (int)g->sim->tick : 0;
     builder_template(g, TEMPLATE_INTERACTIVE);
 }
 
@@ -218,12 +220,7 @@ static bool commit_new(gui_t *g, const proc_spec_t *spec) {
 
     canvas_place_process(g, pid);
     g->selected = (node_ref_t){NODE_PROC, pid};
-    if (b->inject) {
-        gui_status(g, false, "Injected %s: arrives now (tick %" PRIu64 ")",
-                   spec->name, (uint64_t)g->sim->procs[pid].arrival_tick);
-    } else {
-        gui_status(g, false, "Added %s", spec->name);
-    }
+    gui_status(g, false, "Added %s", spec->name);
     return true;
 }
 
@@ -248,20 +245,19 @@ static const char *control_burst_label(const builder_burst_t *burst) {
 
 static const char *dialog_title(const builder_t *b) {
     if (b->edit_pid >= 0) return "Edit process";
-    return b->inject ? "Inject process (arrives now)" : "Process Builder";
+    return "Process Builder";
 }
 
 static float draw_identity_fields(gui_t *g, float x, float y) {
     builder_t *b = &g->builder;
 
     ui_text(x, y, 14, UI_TEXT_DIM, "Name");
-    ui_text(x + 260, y, 14, UI_TEXT_DIM, b->inject ? "Arrival (>= now)" : "Arrival tick");
+    ui_text(x + 260, y, 14, UI_TEXT_DIM, "Arrival tick");
     ui_text(x + 420, y, 14, UI_TEXT_DIM, "Priority (0 = high)");
     y += 18;
 
-    int earliest_arrival = b->inject ? (int)g->sim->tick : 0;
     ui_text_field(BID(1), (Rectangle){x, y, 240, 28}, b->name, sizeof(b->name));
-    ui_int_field(BID(2), (Rectangle){x + 260, y, 140, 28}, &b->arrival, earliest_arrival, 100000);
+    ui_int_field(BID(2), (Rectangle){x + 260, y, 140, 28}, &b->arrival, 0, 100000);
     ui_int_field(BID(3), (Rectangle){x + 420, y, 140, 28}, &b->priority, 0, 9);
     return y + 40;
 }
@@ -379,7 +375,7 @@ static void draw_action_buttons(gui_t *g, float x, float y, float width) {
         commit = keep_open = true;
     }
 
-    const char *confirm = b->edit_pid >= 0 ? "Save" : (b->inject ? "Inject now" : "Add process");
+    const char *confirm = b->edit_pid >= 0 ? "Save" : "Add process";
     if (ui_button_ex(BID(32), (Rectangle){x + width - 160, y, 160, 32}, confirm, true, true)) commit = true;
     if (enter && b->open) commit = true;
 
