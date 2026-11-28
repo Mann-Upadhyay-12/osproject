@@ -3,13 +3,13 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
-#define NUM_SCHEDULERS   8
+#define NUM_SCHEDULERS   7
 #define NUM_REPLACERS    4
 #define WIDE_RULE "========================================================================================"
 
 static const sched_policy_t ALL_SCHEDULERS[NUM_SCHEDULERS] = {
     SCHED_FCFS, SCHED_SJF, SCHED_SRTF, SCHED_RR,
-    SCHED_MLFQ, SCHED_ADAPTIVE, SCHED_CFS, SCHED_BFS
+    SCHED_MLFQ, SCHED_CFS, SCHED_BFS
 };
 
 static const repl_policy_t ALL_REPLACERS[NUM_REPLACERS] = {
@@ -100,7 +100,7 @@ static void print_sched_row(const char *name, const sched_result_t *r) {
 
 void experiment_schedulers(const char *workload_path) {
     static const char *names[NUM_SCHEDULERS] = {
-        "FCFS", "SJF", "SRTF", "Round Robin", "MLFQ", "Adaptive", "CFS", "BFS"
+        "FCFS", "SJF", "SRTF", "Round Robin", "MLFQ", "CFS", "BFS"
     };
 
     printf("\n=== EXPERIMENT 1: Scheduler Comparison on Mixed Workload ===\n");
@@ -139,11 +139,11 @@ void experiment_page_replacement(void) {
 
 void experiment_thrashing(void) {
     static const int frame_counts[] = {12, 6, 3};
-    static const sched_policy_t policies[] = {SCHED_RR, SCHED_ADAPTIVE};
-    static const char *policy_names[] = {"RoundRobin", "Adaptive"};
+    static const sched_policy_t policies[] = {SCHED_RR, SCHED_MLFQ};
+    static const char *policy_names[] = {"RoundRobin", "MLFQ"};
     uint64_t ticks[3][2];
 
-    printf("\n=== EXPERIMENT 3: RAM Shrinking & Thrashing (Round Robin vs Adaptive) ===\n");
+    printf("\n=== EXPERIMENT 3: RAM Shrinking & Thrashing (Round Robin vs MLFQ) ===\n");
     printf("Scenario: 4 processes with heavy memory footprints. Frame allocation throttled.\n");
     printf("%-10s %-12s %-12s %-12s %-12s\n", "Frames", "Policy", "CPU Util", "Total Faults", "Total Ticks");
     printf("------------------------------------------------------------\n");
@@ -165,12 +165,12 @@ void experiment_thrashing(void) {
     printf("\nObservation: once the combined working set (12 pages) no longer fits in RAM, almost\n"
            "every reference faults and the run takes far longer: the time goes to the disk.\n");
 
-    bool adaptive_helps = ticks[1][1] < ticks[1][0] || ticks[2][1] < ticks[2][0];
-    if (adaptive_helps) {
-        printf("The Adaptive scheduler finishes sooner than Round Robin under memory pressure.\n\n");
+    bool mlfq_helps = ticks[1][1] < ticks[1][0] || ticks[2][1] < ticks[2][0];
+    if (mlfq_helps) {
+        printf("MLFQ finishes sooner than Round Robin under memory pressure, but the faults remain.\n\n");
     } else {
-        printf("The Adaptive scheduler does not help here: all four processes thrash equally, so\n"
-               "demoting the thrashing ones changes nothing. Scheduling cannot fix a RAM shortage.\n\n");
+        printf("MLFQ does not help here: all four processes thrash equally, so running them in a\n"
+               "different order changes nothing. Scheduling cannot fix a RAM shortage.\n\n");
     }
 }
 
@@ -224,14 +224,14 @@ static void print_bar(const char *glyph, int length) {
 
 void demo_compare_schedulers(const char *workload_path) {
     static const char *names[NUM_SCHEDULERS] = {
-        "FCFS", "SJF", "SRTF", "RoundRobin", "MLFQ", "Adaptive", "CFS", "BFS"
+        "FCFS", "SJF", "SRTF", "RoundRobin", "MLFQ", "CFS", "BFS"
     };
     char subtitle[160];
     snprintf(subtitle, sizeof(subtitle),
              "  Workload: %s | Frames: 6 | Latency: 3 ticks | Identical Seed: 42                    ",
              workload_path ? workload_path : "Synthetic Mixed (6 procs)");
     print_title(ANSI_CYAN,
-                "  SIDE-BY-SIDE VISUAL COMPARISON: ALL 8 CPU SCHEDULERS                                ",
+                "  SIDE-BY-SIDE VISUAL COMPARISON: ALL 7 CPU SCHEDULERS                                ",
                 subtitle);
 
     sched_result_t results[NUM_SCHEDULERS];

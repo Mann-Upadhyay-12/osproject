@@ -1,6 +1,6 @@
 # PRISM: Process, Resource & Interprocess Simulation Model
 
-A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page-replacement policies, an ncurses dashboard and a raylib GUI. PRISM models the interaction between **CPU scheduling** and **virtual memory**: a page fault blocks a process, which changes what the scheduler does next.
+A deterministic operating-system simulator in pure C11: 7 CPU schedulers, 4 page-replacement policies, an ncurses dashboard and a raylib GUI. PRISM models the interaction between **CPU scheduling** and **virtual memory**: a page fault blocks a process, which changes what the scheduler does next.
 
 ![prism-tui: FCFS switched live to CFS](docs/prism-tui-demo.gif)
 
@@ -9,6 +9,8 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
 ![prism-gui running a scenario](docs/prism-gui-demo.gif)
 
 *`prism-gui`: processes travel between the ready queue, CPU and disk while every scheduling decision is explained.*
+
+**Branch `simplified`:** this branch leaves out the Adaptive, Rate Monotonic, EDF and SMP schedulers (and the periodic tasks and CPU affinity that only they used). `main` still has them.
 
 **New to the project?** Read [`docs/TEAM_GUIDE.md`](docs/TEAM_GUIDE.md) for how every part works, and [`docs/VIVA_QA.md`](docs/VIVA_QA.md) for short answers to "how did you implement X, and what did you use?".
 
@@ -27,13 +29,12 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
    - `Same workload + same seed + same policies = byte-identical event log hash`.
 
 3. **Pluggable Policy Ops Tables**:
-   - **Schedulers (`sched_ops_t`)**: 8 deterministic policies supported:
+   - **Schedulers (`sched_ops_t`)**: 7 deterministic policies supported:
      - `FCFS`: First-Come First-Served.
      - `SJF`: Shortest Job First (non-preemptive).
      - `SRTF`: Shortest Remaining Time First (preemptive on arrival and wake).
      - `Round Robin`: Quantum-based timeslicing.
      - `MLFQ`: 3-level Multi-Level Feedback Queue with priority boosting.
-     - `Adaptive`: Starvation aging + page-fault thrashing awareness.
      - `CFS`: a simplified Completely Fair Scheduler: per-process virtual runtime (`vruntime`) weighted by priority, 2-tick slices, and waking processes placed at `min_vruntime` with one slice of credit.
      - `BFS`: a simplified Brainfuck Scheduler: single run queue, earliest virtual deadline first (`virtual_deadline`), deadline pushed out by priority.
    - CFS and BFS model the selection rule of their Linux namesakes, not the kernel implementations (no red-black tree, no per-CPU queues). With equal priorities BFS behaves like Round Robin with a 2-tick quantum.
@@ -69,7 +70,6 @@ flowchart TD
         SRTF["SRTF"]
         RR["Round Robin"]
         MLFQ["MLFQ"]
-        Adaptive["Adaptive"]
         CFS["CFS"]
         BFS["BFS"]
         SchedOps --> FCFS
@@ -77,7 +77,6 @@ flowchart TD
         SchedOps --> SRTF
         SchedOps --> RR
         SchedOps --> MLFQ
-        SchedOps --> Adaptive
         SchedOps --> CFS
         SchedOps --> BFS
     end
@@ -132,13 +131,13 @@ flowchart TD
 │   └── workload.h               # Workload parser and generators
 ├── src/
 │   ├── engine/                  # sim.c (tick loop), sim_api.c, scenario.c, metrics.c, workload.c
-│   ├── sched/schedulers.c       # FCFS, RR, SJF, SRTF, MLFQ, Adaptive, CFS, BFS
+│   ├── sched/schedulers.c       # FCFS, RR, SJF, SRTF, MLFQ, CFS, BFS
 │   ├── vm/replacement.c         # FIFO, LRU, Clock, Optimal
 │   ├── cli/main.c               # prism-cli
 │   └── ui/tui.c                 # prism-tui
 ├── gui/                         # prism-gui (raylib): canvas, animation, explain, Gantt, compare
 ├── tests/                       # test_prism.c, test_api.c, test_metrics.c (+ test_harness.h)
-└── workloads/                   # 9 scenarios, each with a comment on what to look for
+└── workloads/                   # 15 scenarios, each with a comment on what to look for
 ```
 
 ---
@@ -159,7 +158,7 @@ make experiments  # ./prism-cli --all-exp
 
 ### Test output
 
-`make test` runs 28 tests in three suites:
+`make test` runs 63 tests in seven suites (interactive API, deadlocks, labs, metrics, core, synchronisation, process tree). Three of them:
 
 ```
 === Running Test Suite: PRISM Interactive API (sim_api / scenario) ===
@@ -200,14 +199,14 @@ All 6 tests passed successfully!
 All 10 tests passed successfully!
 ```
 
-The same 28 tests pass under `make sanitize` with no ASan, UBSan or leak reports.
+All 63 tests pass under `make sanitize` with no ASan, UBSan or leak reports.
 
 ---
 
 ## Experiments
 
 ### Experiment 1: Scheduler comparison on a mixed workload
-Six processes (CPU-bound, interactive, I/O-bound) under all 8 schedulers, same seed:
+Six processes (CPU-bound, interactive, I/O-bound) under all 7 schedulers, same seed:
 ```bash
 ./prism-cli --exp1
 ```
@@ -219,7 +218,6 @@ SJF          28.00      62.50      9.50       47           95.8     %
 SRTF         27.83      61.33      10.17      51           93.3     %
 Round Robin  68.50      125.50     1.67       112          99.4     %
 MLFQ         58.67      104.17     1.67       81           99.3     %
-Adaptive     69.50      124.50     1.67       103          96.9     %
 CFS          55.17      97.17      2.00       83           98.5     %
 BFS          68.50      125.50     1.67       112          99.4     %
 ```
@@ -247,13 +245,13 @@ Four processes with a combined working set of 12 pages, run with 12, 6 and 3 fra
 ```
 Frames     Policy       CPU Util     Total Faults Total Ticks
 12         RoundRobin   95.7       % 12           138
-12         Adaptive     95.7       % 12           138
+12         MLFQ         95.7       % 12           138
 6          RoundRobin   88.7       % 100          248
-6          Adaptive     88.7       % 100          248
+6          MLFQ         88.7       % 100          248
 3          RoundRobin   88.7       % 100          248
-3          Adaptive     88.7       % 100          248
+3          MLFQ         88.7       % 100          248
 ```
-With 12 frames there are only the 12 cold faults. Once the working set no longer fits, every one of the 100 references faults and the run takes 248 ticks instead of 138. The Adaptive scheduler does **not** help on this workload: all four processes thrash equally, so demoting the thrashing ones changes nothing.
+With 12 frames there are only the 12 cold faults. Once the working set no longer fits, every one of the 100 references faults and the run takes 248 ticks instead of 138. Switching from Round Robin to MLFQ does **not** help: all four processes thrash equally, so running them in a different order changes nothing. Scheduling cannot fix a RAM shortage.
 
 ### Rewind and determinism
 ```bash
@@ -319,7 +317,7 @@ A "Packet Tracer for processes": build an OS scenario on a canvas, then run it a
 
 Runs the same test cases under several algorithms and puts the results side by side. Every run is a fresh copy of the test case with the same seed (`sim_prepare_variant`), so only the algorithm differs.
 
-- **CPU scheduling:** pick any of the 8 schedulers and any test cases (the current scenario plus every `workloads/*.txt`). Optional quantum override. A grouped bar chart shows one metric (avg waiting / turnaround / response, max waiting, context switches, CPU utilisation, throughput, makespan) over all test cases and names the algorithm that wins most often. The focused test case gets a full table (best value green, worst red) and **one Gantt chart per algorithm on a shared time axis**.
+- **CPU scheduling:** pick any of the 7 schedulers and any test cases (the current scenario plus every `workloads/*.txt`). Optional quantum override. A grouped bar chart shows one metric (avg waiting / turnaround / response, max waiting, context switches, CPU utilisation, throughput, makespan) over all test cases and names the algorithm that wins most often. The focused test case gets a full table (best value green, worst red) and **one Gantt chart per algorithm on a shared time axis**.
 - **Page replacement:** FIFO / LRU / Clock / OPT with an optional frame-count override. Shows **faults vs number of frames** for each policy (Belady's anomaly is detected and called out) and the **textbook frame table**: frame contents after every reference, faults marked F, the loaded frame in red, hits boxed in green.
 - **Open** on any row loads that test case in the Simulate view with that algorithm, ready to step through.
 
@@ -347,7 +345,7 @@ make -C ~/raylib/src PLATFORM=PLATFORM_DESKTOP && make gui RAYLIB_DIR=~/raylib
 
 ![prism-tui](docs/prism-tui.png)
 
-Press `C` for the scheduler comparison: the scenario on screen is rewound and run to completion under each of the 8 schedulers with the same seed. The current scheduler is marked, the lowest average wait is green.
+Press `C` for the scheduler comparison: the scenario on screen is rewound and run to completion under each of the 7 schedulers with the same seed. The current scheduler is marked, the lowest average wait is green.
 
 ![prism-tui comparison](docs/prism-tui-compare.png)
 
@@ -357,7 +355,7 @@ Press `C` for the scheduler comparison: the scenario on screen is rewound and ru
 | `Space` | Run / pause |
 | `S` | Step one tick |
 | `B` | Step back one tick (the last 500 ticks are kept) |
-| `M` | Next scheduler, applied live (FCFS, RR, SJF, SRTF, MLFQ, Adaptive, CFS, BFS) |
+| `M` | Next scheduler, applied live (FCFS, RR, SJF, SRTF, MLFQ, CFS, BFS) |
 | `P` | Next page-replacement policy, applied live (FIFO, LRU, Clock, OPT) |
 | `C` | Toggle the scheduler comparison table |
 | `K` | Fault injection: kill the selected process |

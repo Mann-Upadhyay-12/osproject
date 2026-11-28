@@ -24,12 +24,12 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 - [x] `sched_sjf.c` (Shortest Job First, non-preemptive with shortest burst selection)
 - [x] `sched_srtf.c` (Shortest Remaining Time First, preemption on arrival/wake)
 - [x] `sched_mlfq.c` (3 levels: Q0=2, Q1=4, Q2=8, demotion on expiry, periodic priority boost)
-- [x] `sched_adaptive.c` (starvation aging + thrashing/fault-rate demotion)
+- [-] ~~`sched_adaptive.c` (starvation aging + thrashing/fault-rate demotion)~~ removed on branch `simplified`
 - [x] `sched_cfs.c` (Completely Fair Scheduler: virtual runtime `vruntime` tracking, min-vruntime selection, nice weighting)
 - [x] `sched_bfs.c` (Brainfuck Scheduler / BFS: single-runqueue earliest effective virtual deadline with latency target)
 - [x] Context-switch tracking + counter across all dispatches
 - [x] Gantt trace history output (per-core timeline chart)
-- [x] `--csv` export mode and multi-scheduler comparison benchmark (`--exp1` comparing all 8 schedulers)
+- [x] `--csv` export mode and multi-scheduler comparison benchmark (`--exp1` comparing all 7 schedulers on this branch)
 - [x] Automated unit tests verifying textbook SJF, SRTF, CFS, and BFS behaviors (`test_sjf_srtf_schedulers`, `test_cfs_bfs_schedulers`)
 
 **Status:** Completed.
@@ -132,12 +132,12 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 - [x] GUI: Sync tab (values, waiter queues, resources, who waits for what, deadlock banner), narration for wait/signal/wake/stall
 - [x] Semaphore deadlocks are detected and recoverable: a wait-for analysis over semaphore and resource waits finds the cycle (`sim_detect_deadlock`), per-process permit counts give a victim's permits back on kill or rollback (`sim_sem_undo`, `EVENT_SEM_UNDO`), `deadlock_recovery none|kill|rollback` resolves automatically (`sim_set_deadlock_recovery`, CLI `--deadlock-recovery`). Manual recovery: GUI Sync tab Kill / Roll back buttons (replayed on rewind), TUI `X` / `A`, CLI shell `x [rollback]`. Preset `dining_philosophers_recovery`; tests in `tests/test_deadlock.c`
 
-## Milestone 18 — Real-time scheduling
+## Milestone 18 — Real-time scheduling (removed on branch `simplified`; see `main`)
 - [x] Periodic tasks (`period=`, `deadline=`, `jobs=` on a `proc` line; `PROC_SLEEPING` between jobs), job release / completion / deadline-miss events
 - [x] Rate Monotonic + EDF schedulers (preemptive, aperiodic work in idle time), schedulability analysis (`realtime.h`: U, RM bound, EDF test, hyperperiod)
 - [x] Presets `rt_rate_monotonic`, `rt_deadline_miss`; textbook tests in `tests/test_realtime.c`; GUI Real-time tab, builder fields, Compare "Deadline misses"
 
-## Milestone 19 — Multi-core scheduling
+## Milestone 19 — Multi-core scheduling (removed on branch `simplified`, except the core-change count; see `main`)
 - [x] Per-core ready queues (`PRISM_READY_QUEUES`), `SMP` scheduler: cache-warm placement, idle-core stealing, periodic push balancing, `EVENT_MIGRATE`
 - [x] CPU affinity (`affinity=0,2` on a `proc` line, builder checkboxes), core-change count for every policy (metrics + Compare); preset `smp_affinity`; tests in `tests/test_smp.c`
 

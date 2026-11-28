@@ -57,16 +57,6 @@ typedef struct {
     uint16_t           num_checkpoints;
     uint16_t           deadlock_rollbacks;
 
-    uint16_t           period;
-    uint16_t           relative_deadline;
-    uint16_t           num_jobs;
-    uint16_t           jobs_done;
-    tick_t             job_release;
-    tick_t             job_deadline;
-    bool               job_missed;
-    uint16_t           deadline_misses;
-
-    uint8_t            affinity_mask;
     int8_t             last_core;
     uint16_t           migrations;
 

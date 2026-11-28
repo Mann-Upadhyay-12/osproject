@@ -7,7 +7,7 @@
 #include "prism/sched.h"
 
 #define PRISM_MLFQ_QUEUES  3
-#define PRISM_READY_QUEUES (PRISM_MAX_CORES > PRISM_MLFQ_QUEUES ? PRISM_MAX_CORES : PRISM_MLFQ_QUEUES)
+#define PRISM_READY_QUEUES PRISM_MLFQ_QUEUES
 
 typedef void (*sim_observer_fn)(const sim_event_t *ev, void *user);
 
@@ -97,9 +97,7 @@ typedef struct sim {
     uint32_t           total_context_switches;
     uint32_t           total_deadlocks_detected;
     uint32_t           total_deadlocks_recovered;
-    uint32_t           total_deadline_misses;
     uint32_t           total_migrations;
-    tick_t             last_balance_tick;
 
     sim_event_t        event_log[PRISM_MAX_EVENT_LOG];
     uint32_t           event_count;

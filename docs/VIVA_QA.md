@@ -4,7 +4,9 @@ These are the questions the teacher keeps asking, with short answers you can say
 
 > **what it does → which data structure → which algorithm → where it is in the code → how we proved it works**
 
-If you remember only that pattern, you can answer almost anything about the project. The long explanation of every part is in [`TEAM_GUIDE.md`](TEAM_GUIDE.md).
+If you remember only that pattern, you can answer almost anything about the project.
+
+This is the `simplified` branch: 7 schedulers (FCFS, SJF, SRTF, RR, MLFQ, CFS, BFS). The long explanation of every part is in [`TEAM_GUIDE.md`](TEAM_GUIDE.md).
 
 ---
 
@@ -23,7 +25,7 @@ It is the language operating systems are written in. It makes us manage memory, 
 No. PRISM is a **simulator**: it is a single-threaded program that models processes as data (PCBs) and models time as a counter. That is on purpose: the result is **deterministic** (same input → same output every time), so we can test against textbook answers and rewind.
 
 **Q: How did you test it?**
-We wrote a small test harness (`tests/test_harness.h`, macros like `TEST_CASE`, `ASSERT_EQ`). There are nine test programs and `make test` runs all of them. They check **textbook answers**: for example, the average waiting time of FCFS / SJF / SRTF / RR on the textbook example is 8.75 / 7.75 / 6.5 / 11.75; the classic reference string with 3 frames gives FIFO 15, LRU 12, OPT 9 faults; Belady's anomaly gives 9 → 10 faults.
+We wrote a small test harness (`tests/test_harness.h`, macros like `TEST_CASE`, `ASSERT_EQ`). There are seven test programs and `make test` runs all of them. They check **textbook answers**: for example, the average waiting time of FCFS / SJF / SRTF / RR on the textbook example is 8.75 / 7.75 / 6.5 / 11.75; the classic reference string with 3 frames gives FIFO 15, LRU 12, OPT 9 faults; Belady's anomaly gives 9 → 10 faults.
 
 **Q: How do you know there are no memory leaks?**
 `make debug` rebuilds everything with `-fsanitize=address,undefined` and runs every test with leak detection on. It has to finish with no reports. The simulation loop never allocates memory: the whole machine state is one fixed-size struct, and a frontend allocates it once.
@@ -85,9 +87,6 @@ Same as SJF, but it compares *remaining* time and is preemptive. When a process 
 
 **Q: MLFQ? How many levels, how does demotion work?**
 3 queues (levels 0, 1, 2) with quanta 2, 4 and 8 ticks. A process starts at the level given by its `priority`. If it uses up its whole quantum, it is CPU-bound, so it moves down one level. If it blocks for I/O before the quantum ends, it keeps its level, so interactive processes stay on top. To prevent starvation, every 50 ticks **all processes are boosted back to level 0**. `pick_next` takes from the highest non-empty level. The three levels reuse the ready-queue array (queue index = level).
-
-**Q: What is your Adaptive scheduler?**
-Our own policy that connects scheduling and memory. A process counts as **thrashing** if it has more than 5 page faults and has spent more than twice as long waiting for pages as running. Thrashing processes go to a lower queue with a 1-tick slice; normal ones get a 3-tick slice and are served first. **Aging:** a thrashing process that has waited more than 15 ticks is moved back up, so it does not starve. Honest result: on our thrashing workload it does not help, because all processes thrash equally (`./prism-cli --exp3` prints this).
 
 **Q: What is CFS and how did you simplify it?**
 Linux's Completely Fair Scheduler. Each process has a **virtual runtime**. Each tick it runs, `vruntime` grows by `1024 × 100 / weight`, where the weight depends on priority (1024, 820, 640, 480, 320 for priority 0–4), so a high-priority process's vruntime grows more slowly and it gets more CPU. We always run the process with the **smallest vruntime**, in 2-tick slices. Simplifications: a linear scan instead of a red-black tree, a fixed slice, and only 5 weights. A new process starts at `min_vruntime` so it cannot hog the CPU. A process waking from I/O gets one slice of credit, like Linux's "fair sleepers".
@@ -189,16 +188,13 @@ Children are declared in the workload with `parent=NAME` and come to life when t
 
 ---
 
-## G. Real-time and multi-core (extensions)
-
-**Q: How do periodic tasks work?**
-A process with `period=P` runs its bursts once per period (one "job"). When a job finishes, the bursts rewind and the process sleeps (`PROC_SLEEPING`) until the next release. Its deadline is release + relative deadline (default: the period). If the job is not finished at that tick, we log a `DEADLINE_MISS`.
-
-**Q: Rate Monotonic vs EDF?**
-Both are preemptive and implemented with the same comparison helper (`src/sched/realtime.c`). RM uses a **fixed** priority: a shorter period means a higher priority. EDF uses a **dynamic** one: the job with the earliest absolute deadline runs. We also compute schedulability (`rt_analyze`): utilisation U = Σ Cᵢ/Tᵢ, the RM bound n(2^(1/n) − 1), the EDF test U ≤ 1, and the hyperperiod (LCM of the periods). `rt_deadline_miss.txt` shows a set that misses under RM but not under EDF.
+## G. Multiple cores
 
 **Q: How do you simulate multiple cores?**
-`cores N` (up to 4) gives `running_pid[N]`, and every tick `dispatch_idle_cores` asks the scheduler to fill each idle core. With normal policies all cores share one ready queue. The **SMP** scheduler gives each core its own queue: a process goes back to the core it last used (warm cache), otherwise to the least-loaded core. An idle core **steals** from the busiest core, and every 4 ticks a balancer moves one process if the loads differ by 2 or more. **Affinity** (`affinity=0,2`) is a bitmask of allowed cores that SMP respects.
+`cores N` (up to 4) gives an array `running_pid[N]`. Every tick, `dispatch_idle_cores` asks the scheduler to fill each idle core. All cores share one global ready queue, so any core can run any process. We also count **core changes** (a process running on a different core than last time), because in a real machine that means a cold cache.
+
+**Q: Did you implement real-time scheduling (Rate Monotonic, EDF)?**
+Not in this version: we kept to general-purpose scheduling. Adding them would need periodic tasks in the engine (a period and a deadline per process, and a job that repeats every period). After that, each scheduler is one comparison function (shorter period first / earlier deadline first) plus one ops struct, the same way SJF is written.
 
 ---
 
@@ -269,4 +265,4 @@ Pick one you can explain well. Good candidates: keeping everything deterministic
 | RR default quantum | 2 (set with `quantum N`) |
 | CFS weights (priority 0–4) | 1024, 820, 640, 480, 320; slice 2 ticks |
 | Disk lab (head 53) | FCFS 640, SSTF 236, SCAN 236, C-SCAN 382, LOOK 299, C-LOOK 322 |
-| Tests | 9 suites, 72 tests, all green under `make debug` |
+| Tests | 7 suites, 63 tests, all green under `make debug` |

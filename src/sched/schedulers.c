@@ -209,56 +209,6 @@ static void mlfq_on_tick(sim_t *s, int core_id, sim_pid_t running_pid) {
     mlfq_on_ready(s, running_pid);
 }
 
-#define ADAPTIVE_NORMAL        0
-#define ADAPTIVE_THRASHING     1
-#define ADAPTIVE_NORMAL_SLICE  3
-#define ADAPTIVE_THRASH_SLICE  1
-#define ADAPTIVE_AGING_LIMIT   15
-
-static bool is_thrashing(const pcb_t *p) {
-    return p->num_page_faults > 5 && p->total_fault_time > p->total_cpu_time * 2;
-}
-
-static void adaptive_on_ready(sim_t *s, sim_pid_t pid) {
-    pcb_t *p = &s->procs[pid];
-    bool thrashing = is_thrashing(p);
-    p->priority = thrashing ? ADAPTIVE_THRASHING : ADAPTIVE_NORMAL;
-    p->quantum_remaining = thrashing ? ADAPTIVE_THRASH_SLICE : ADAPTIVE_NORMAL_SLICE;
-    sim_queue_push(s, p->priority, pid);
-}
-
-static void adaptive_age_one_thrasher(sim_t *s) {
-    for (sim_pid_t pid = s->ready_head[ADAPTIVE_THRASHING]; pid != NO_PROCESS; pid = s->procs[pid].next_proc) {
-        if (s->procs[pid].total_wait_time > ADAPTIVE_AGING_LIMIT) {
-            sim_queue_remove(s, ADAPTIVE_THRASHING, pid);
-            s->procs[pid].priority = ADAPTIVE_NORMAL;
-            sim_queue_push(s, ADAPTIVE_NORMAL, pid);
-            return;
-        }
-    }
-}
-
-static sim_pid_t adaptive_pick_next(sim_t *s, int core_id) {
-    (void)core_id;
-    adaptive_age_one_thrasher(s);
-
-    if (has_ready(s, ADAPTIVE_NORMAL)) return sim_queue_pop(s, ADAPTIVE_NORMAL);
-    return sim_queue_pop(s, ADAPTIVE_THRASHING);
-}
-
-static void adaptive_on_tick(sim_t *s, int core_id, sim_pid_t running_pid) {
-    pcb_t *p = &s->procs[running_pid];
-    if (!quantum_expired(p)) return;
-
-    bool anyone_waiting = has_ready(s, ADAPTIVE_NORMAL) || has_ready(s, ADAPTIVE_THRASHING);
-    if (!anyone_waiting) {
-        p->quantum_remaining = ADAPTIVE_NORMAL_SLICE;
-        return;
-    }
-    sched_preempt(s, core_id, running_pid, 0, 0);
-    adaptive_on_ready(s, running_pid);
-}
-
 static const uint32_t CFS_WEIGHTS[] = {1024, 820, 640, 480, 320};
 #define CFS_NUM_WEIGHTS    5
 #define CFS_SLICE_TICKS    2
@@ -399,11 +349,6 @@ static const sched_ops_t SCHEDULERS[SCHED_COUNT] = {
         .init = mlfq_init, .on_ready = mlfq_on_ready, .pick_next = mlfq_pick_next,
         .on_tick = mlfq_on_tick, .on_block = no_block
     },
-    [SCHED_ADAPTIVE] = {
-        .policy = SCHED_ADAPTIVE, .name = "Adaptive", .key = "adaptive",
-        .init = no_init, .on_ready = adaptive_on_ready, .pick_next = adaptive_pick_next,
-        .on_tick = adaptive_on_tick, .on_block = no_block
-    },
     [SCHED_CFS] = {
         .policy = SCHED_CFS, .name = "CFS", .key = "cfs",
         .init = cfs_init, .on_ready = cfs_on_ready, .pick_next = cfs_pick_next,
@@ -413,21 +358,6 @@ static const sched_ops_t SCHEDULERS[SCHED_COUNT] = {
         .policy = SCHED_BFS, .name = "BFS", .key = "bfs",
         .init = no_init, .on_ready = bfs_on_ready, .pick_next = bfs_pick_next,
         .on_tick = bfs_on_tick, .on_block = no_block
-    },
-    [SCHED_RM] = {
-        .policy = SCHED_RM, .name = "RateMonotonic", .key = "rm",
-        .init = no_init, .on_ready = rm_on_ready, .pick_next = rm_pick_next,
-        .on_tick = rm_on_tick, .on_block = no_block
-    },
-    [SCHED_EDF] = {
-        .policy = SCHED_EDF, .name = "EDF", .key = "edf",
-        .init = no_init, .on_ready = edf_on_ready, .pick_next = edf_pick_next,
-        .on_tick = edf_on_tick, .on_block = no_block
-    },
-    [SCHED_SMP] = {
-        .policy = SCHED_SMP, .name = "SMP", .key = "smp",
-        .init = smp_init, .on_ready = smp_on_ready, .pick_next = smp_pick_next,
-        .on_tick = smp_on_tick, .on_block = no_block
     },
 };
 

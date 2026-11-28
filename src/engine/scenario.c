@@ -98,22 +98,9 @@ static void write_page_refs(FILE *fp, const pcb_t *p) {
     }
 }
 
-static void write_affinity(FILE *fp, uint8_t mask) {
-    fputs(" affinity=", fp);
-    bool first = true;
-    for (int c = 0; c < PRISM_MAX_CORES; c++) {
-        if (!(mask & (1u << c))) continue;
-        fprintf(fp, first ? "%d" : ",%d", c);
-        first = false;
-    }
-}
-
 static void write_process(FILE *fp, const sim_t *s, const pcb_t *p) {
     fprintf(fp, "proc %s arrival=%" PRIu64, p->name, p->arrival_tick);
     if (p->base_priority) fprintf(fp, " priority=%u", p->base_priority);
-    if (p->period) fprintf(fp, " period=%u jobs=%u", p->period, p->num_jobs);
-    if (p->period && p->relative_deadline != p->period) fprintf(fp, " deadline=%u", p->relative_deadline);
-    if (p->affinity_mask) write_affinity(fp, p->affinity_mask);
     if (p->parent_pid >= 0 && s->procs[p->parent_pid].state != PROC_UNUSED) fprintf(fp, " parent=%s", s->procs[p->parent_pid].name);
 
     fputs(" bursts=", fp);

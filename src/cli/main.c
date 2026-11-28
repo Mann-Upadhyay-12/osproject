@@ -37,7 +37,7 @@ static void print_usage(FILE *out) {
         "  --cores N           CPU cores (default 1)\n"
         "  --frames N          physical frames (default 4)\n"
         "  --latency N         disk latency of a page fault, in ticks (default 3)\n"
-        "  --sched NAME        fcfs | sjf | srtf | rr | mlfq | adaptive | cfs | bfs | rm | edf | smp (default rr)\n"
+        "  --sched NAME        fcfs | sjf | srtf | rr | mlfq | cfs | bfs (default rr)\n"
         "  --repl NAME         fifo | lru | clock | opt (default lru)\n"
         "  --seed N            PRNG seed (default 42)\n"
         "  --deadlock-recovery none | kill | rollback\n"
@@ -97,7 +97,7 @@ static int parse_args(int argc, char **argv, cli_options_t *opt) {
         } else if (has_value && is_flag(arg, "--sched", NULL)) {
             opt->sched_name = argv[++i];
             if (!sched_lookup(opt->sched_name, &opt->sched)) {
-                fprintf(stderr, "Error: unknown scheduler '%s' (fcfs, sjf, srtf, rr, mlfq, adaptive, cfs, bfs)\n", opt->sched_name);
+                fprintf(stderr, "Error: unknown scheduler '%s' (fcfs, sjf, srtf, rr, mlfq, cfs, bfs)\n", opt->sched_name);
                 return EXIT_USAGE;
             }
         } else if (has_value && is_flag(arg, "--repl", NULL)) {

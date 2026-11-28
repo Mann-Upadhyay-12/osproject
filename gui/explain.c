@@ -31,11 +31,6 @@ static const algo_info_t g_sched_info[SCHED_COUNT] = {
         "back to Q0 so nobody starves.",
         "Favours interactive / I/O-bound processes without knowing burst lengths.",
         "Many parameters to tune; CPU-bound jobs get long waits between boosts.", "yes (quantum expiry, demotion)"},
-    [SCHED_ADAPTIVE] = {"Adaptive (aging + thrash aware)", "Two levels; demotes processes that page-fault heavily.",
-        "Processes that spend more than twice their CPU time waiting for page faults go to level 1 (quantum 1); "
-        "others use level 0 (quantum 3). A level-1 process waiting more than 15 ticks is aged back up.",
-        "Lets processes with good locality finish when memory is tight.",
-        "Heuristic thresholds; behaves like RR when there are no page faults.", "yes (quantum expiry)"},
     [SCHED_CFS] = {"CFS (Completely Fair Scheduler)", "Run the process that has had the least (weighted) CPU time.",
         "Each process has a virtual runtime that grows while it runs (faster for low priority). The ready process "
         "with the smallest vruntime runs next, for a slice of 2 ticks. Waking processes start at the current minimum.",
@@ -46,26 +41,6 @@ static const algo_info_t g_sched_info[SCHED_COUNT] = {
         "The ready process with the earliest deadline runs next.",
         "Simple, low latency, priorities expressed as deadlines.",
         "Many context switches; long jobs keep getting pushed back while new work arrives.", "yes (slice end)"},
-    [SCHED_RM] = {"Rate Monotonic", "Fixed priorities: the shorter the period, the higher the priority.",
-        "Each periodic task gets a static priority from its period. Whenever a job is released or finishes, the "
-        "highest-priority ready job runs, preempting a lower one. Aperiodic work only runs when no job is ready. "
-        "With n tasks it is guaranteed to meet every deadline if utilization <= n(2^(1/n) - 1).",
-        "Optimal among fixed-priority schedulers; predictable, easy to analyse.",
-        "Cannot use the full CPU: sets above the bound may miss deadlines even though EDF would cope.",
-        "yes (higher-priority release)"},
-    [SCHED_EDF] = {"EDF (Earliest Deadline First)", "Dynamic priorities: the job whose deadline comes first runs.",
-        "Every released job has an absolute deadline (release + relative deadline). The ready job with the "
-        "earliest one runs and preempts a job with a later deadline. Aperiodic work runs in idle time.",
-        "Optimal on one CPU: meets every deadline whenever utilization <= 100%.",
-        "Priorities change all the time; under overload misses cascade unpredictably.",
-        "yes (earlier deadline released)"},
-    [SCHED_SMP] = {"SMP (per-core run queues)", "Every core has its own Round Robin queue; work moves only when needed.",
-        "A process returns to the core it last ran on (its cache is still warm there); a new one goes to the "
-        "least-loaded core it is allowed on (affinity). An idle core steals a waiting process from the busiest "
-        "queue, and every 4 ticks the balancer moves one if two queues differ by 2 or more.",
-        "Few core changes (good cache use), no single shared queue to fight over, affinity is honoured.",
-        "Queues can drift out of balance between checks; pinned processes may wait while another core idles.",
-        "yes (quantum expiry within a core)"},
 };
 
 static const algo_info_t g_repl_info[REPL_COUNT] = {
@@ -135,13 +110,7 @@ static bool scheduling_key(const sim_t *s, const pcb_t *p, char *out, size_t siz
         case SCHED_SRTF:     snprintf(out, size, "%d", cpu_burst_len(p, true)); return true;
         case SCHED_CFS:      snprintf(out, size, "%.1f", (double)p->vruntime / 100.0); return true;
         case SCHED_BFS:      snprintf(out, size, "t%" PRIu64, (uint64_t)p->virtual_deadline); return true;
-        case SCHED_RM:       snprintf(out, size, p->period ? "period %u" : "background", p->period); return true;
-        case SCHED_EDF:
-            if (p->period) snprintf(out, size, "due t%" PRIu64, (uint64_t)p->job_deadline);
-            else snprintf(out, size, "background");
-            return true;
-        case SCHED_MLFQ:
-        case SCHED_ADAPTIVE: snprintf(out, size, "Q%u", p->priority); return true;
+        case SCHED_MLFQ:     snprintf(out, size, "Q%u", p->priority); return true;
         default:             out[0] = '\0'; return false;
     }
 }
@@ -211,25 +180,11 @@ static void dispatch_reason(const sim_t *s, const pcb_t *p, char *why, size_t si
         case SCHED_MLFQ:
             snprintf(why, size, "from Q%u, the highest non-empty level (quantum %u)", p->priority, p->quantum_remaining);
             break;
-        case SCHED_ADAPTIVE:
-            snprintf(why, size, "from level %u (quantum %u)", p->priority, p->quantum_remaining);
-            break;
         case SCHED_CFS:
             snprintf(why, size, "smallest virtual runtime (%.1f)", (double)p->vruntime / 100.0);
             break;
         case SCHED_BFS:
             snprintf(why, size, "earliest virtual deadline (t%" PRIu64 ")", (uint64_t)p->virtual_deadline);
-            break;
-        case SCHED_RM:
-            if (p->period) snprintf(why, size, "shortest period among ready jobs (%u)", p->period);
-            else snprintf(why, size, "no periodic job is ready, so background work runs");
-            break;
-        case SCHED_EDF:
-            if (p->period) snprintf(why, size, "earliest deadline among ready jobs (t%" PRIu64 ")", (uint64_t)p->job_deadline);
-            else snprintf(why, size, "no periodic job is ready, so background work runs");
-            break;
-        case SCHED_SMP:
-            snprintf(why, size, "head of this core's own queue, for a quantum of %u ticks", s->default_quantum);
             break;
         default:
             snprintf(why, size, "chosen by the policy");
@@ -254,7 +209,6 @@ static void explain_dispatch(gui_t *g, const sim_event_t *ev) {
 }
 
 static void explain_preempt(gui_t *g, const sim_event_t *ev) {
-    if (explain_realtime_preempt(g, ev)) return;
     const sim_t *s = g->sim;
     const char *n = explain_process_name(s, ev->pid);
     switch (s->sched_policy) {
@@ -375,22 +329,12 @@ void explain_event(gui_t *g, const sim_event_t *ev) {
         case EVENT_CHECKPOINT_RESTORED:
             explain_sync_event(g, ev);
             break;
-        case EVENT_JOB_RELEASE:
-        case EVENT_JOB_COMPLETE:
-        case EVENT_DEADLINE_MISS:
-            explain_realtime_event(g, ev);
-            break;
         case EVENT_FORK:
         case EVENT_WAIT_BLOCKED:
         case EVENT_ZOMBIE:
         case EVENT_REAP:
         case EVENT_ORPHAN:
             explain_tree_event(g, ev);
-            break;
-        case EVENT_MIGRATE:
-            explain_narrate(g, ev, "%s moves from core %d's queue to core %d's: %s.", n, ev->detail1, ev->detail2,
-                            s->running_pid[ev->detail2] == -1 ? "core is idle and steals work from the busiest queue"
-                                                              : "the balancer evens out queue lengths");
             break;
         default:
             explain_narrate(g, ev, "%s: %s", event_type_str(ev->type), ev->pid >= 0 ? n : "");

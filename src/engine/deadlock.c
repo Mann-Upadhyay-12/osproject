@@ -95,8 +95,7 @@ static uint32_t semaphores_it_will_signal(const sim_t *s, const pcb_t *p) {
     if (gone) return 0;
 
     uint32_t signals = 0;
-    int first = p->period > 0 ? 0 : p->curr_burst_idx;
-    for (int b = first; b < p->num_bursts; b++) {
+    for (int b = p->curr_burst_idx; b < p->num_bursts; b++) {
         const burst_t *burst = &p->bursts[b];
         if (burst->kind == BURST_SEM_SIGNAL && burst->target_id >= 0) signals |= 1u << burst->target_id;
     }

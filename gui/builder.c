@@ -9,7 +9,7 @@
 #define BID(n) (1000 + (n))
 
 #define DIALOG_W        600
-#define DIALOG_H        740
+#define DIALOG_H        648
 #define VISIBLE_BURSTS  7
 #define BURST_ROW_H     32.0f
 #define IPC_SEND_DATA   100
@@ -129,10 +129,6 @@ void builder_open_edit(gui_t *g, int pid) {
     snprintf(b->name, sizeof(b->name), "%s", spec.name);
     b->arrival = (int)spec.arrival;
     b->priority = spec.priority;
-    b->period = spec.period;
-    b->deadline = spec.deadline != spec.period ? spec.deadline : 0;
-    b->jobs = spec.period ? spec.jobs : 1;
-    for (int c = 0; c < PRISM_MAX_CORES; c++) b->affinity[c] = (spec.affinity >> c) & 1u;
     b->parent = spec.parent;
 
     b->num_bursts = spec.num_bursts;
@@ -179,15 +175,7 @@ static bool builder_to_spec(gui_t *g, proc_spec_t *spec) {
     proc_spec_init(spec, b->name);
     spec->arrival = (tick_t)(b->arrival < 0 ? 0 : b->arrival);
     spec->priority = (uint16_t)b->priority;
-    for (int c = 0; c < PRISM_MAX_CORES; c++) {
-        if (b->affinity[c]) spec->affinity |= (uint8_t)(1u << c);
-    }
     spec->parent = (int16_t)b->parent;
-    if (b->period > 0) {
-        spec->period = (uint16_t)b->period;
-        spec->deadline = (uint16_t)b->deadline;
-        spec->jobs = (uint16_t)(b->jobs > 0 ? b->jobs : 1);
-    }
     copy_bursts_to_spec(b, spec);
 
     int pid_guess = b->edit_pid >= 0 ? b->edit_pid : g->sim->num_processes;
@@ -285,38 +273,6 @@ static float draw_identity_fields(gui_t *g, float x, float y) {
     ui_int_field(BID(2), (Rectangle){x + 260, y, 140, 28}, &b->arrival, earliest_arrival, 100000);
     ui_int_field(BID(3), (Rectangle){x + 420, y, 140, 28}, &b->priority, 0, 9);
     return y + 40;
-}
-
-static float draw_periodic_fields(builder_t *b, float x, float y) {
-    bool periodic = b->period > 0;
-    ui_text(x, y, 14, UI_TEXT_DIM, "Period (0 = not periodic)");
-    if (periodic) {
-        ui_text(x + 260, y, 14, UI_TEXT_DIM, "Deadline (0 = period)");
-        ui_text(x + 420, y, 14, UI_TEXT_DIM, "Jobs");
-    }
-    y += 18;
-
-    ui_int_field(BID(5), (Rectangle){x, y, 240, 28}, &b->period, 0, 10000);
-    if (periodic) {
-        ui_int_field(BID(6), (Rectangle){x + 260, y, 140, 28}, &b->deadline, 0, 10000);
-        ui_int_field(BID(7), (Rectangle){x + 420, y, 140, 28}, &b->jobs, 1, 1000);
-    } else {
-        ui_text(x + 260, y + 6, 13, UI_TEXT_DIM, "a periodic task repeats its bursts every period");
-    }
-    return y + 40;
-}
-
-static float draw_affinity_fields(gui_t *g, float x, float y) {
-    builder_t *b = &g->builder;
-    ui_text(x, y + 3, 14, UI_TEXT_DIM, "Allowed cores");
-    for (int c = 0; c < PRISM_MAX_CORES; c++) {
-        bool exists = c < g->sim->num_cores;
-        Rectangle box = {x + 120 + c * 78, y, 72, 22};
-        if (exists) ui_checkbox(BID(8 + c), box, TextFormat("core %d", c), &b->affinity[c]);
-        else ui_text(box.x + 4, y + 3, 13, UI_BORDER, "core %d", c);
-    }
-    ui_text(x + 440, y + 3, 12, UI_TEXT_DIM, "none ticked = any core");
-    return y + 34;
 }
 
 static int parent_choices(const gui_t *g, const char **items, int *pids) {
@@ -510,8 +466,6 @@ void builder_draw(gui_t *g) {
     float y = dialog.y + 52;
 
     y = draw_identity_fields(g, x, y);
-    y = draw_periodic_fields(b, x, y);
-    y = draw_affinity_fields(g, x, y);
     y = draw_parent_field(g, x, y);
     y = draw_pages_field(b, x, y, width);
     y = draw_burst_list(g->sim, b, x, y, width);

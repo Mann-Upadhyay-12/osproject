@@ -33,7 +33,6 @@ typedef enum {
     PROC_BLOCKED_RESOURCE,
     PROC_BLOCKED_IPC,
     PROC_BLOCKED_SEM,
-    PROC_SLEEPING,
     PROC_BLOCKED_WAIT,
     PROC_TERMINATED
 } proc_state_t;
@@ -66,12 +65,8 @@ typedef enum {
     SCHED_SJF,
     SCHED_SRTF,
     SCHED_MLFQ,
-    SCHED_ADAPTIVE,
     SCHED_CFS,
     SCHED_BFS,
-    SCHED_RM,
-    SCHED_EDF,
-    SCHED_SMP,
     SCHED_COUNT
 } sched_policy_t;
 
@@ -115,10 +110,6 @@ typedef enum {
     EVENT_SEM_SIGNAL,
     EVENT_SEM_WAKE,
     EVENT_STALLED,
-    EVENT_JOB_RELEASE,
-    EVENT_JOB_COMPLETE,
-    EVENT_DEADLINE_MISS,
-    EVENT_MIGRATE,
     EVENT_FORK,
     EVENT_WAIT_BLOCKED,
     EVENT_ZOMBIE,

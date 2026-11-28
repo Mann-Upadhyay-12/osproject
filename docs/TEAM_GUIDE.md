@@ -2,6 +2,8 @@
 
 This guide explains how PRISM works, from the outside in. Read it once from top to bottom. After that, use it to look things up. For the questions the teacher asks in the viva ("how did you implement X, what did you use?"), see [`VIVA_QA.md`](VIVA_QA.md). It has short answers you can say out loud.
 
+> **Branch `simplified`:** this version has 7 schedulers (FCFS, SJF, SRTF, RR, MLFQ, CFS, BFS). The Adaptive, Rate Monotonic, EDF and SMP schedulers, periodic tasks and CPU affinity are only on `main`.
+
 **Reading order if you have one hour:** sections 1–4 (what it is, how one tick works), then 5 and 6 (scheduling and memory, the graded part), then skim the rest.
 
 ---
@@ -14,7 +16,7 @@ PRISM (Process, Resource & Interprocess Simulation Model) is an **operating-syst
 - The simulator advances one **tick** at a time. In every tick it admits arrivals, finishes I/O, services page faults, lets the **scheduler** pick who runs on each free core, runs one tick of work on every core, and records every event in a trace.
 - **CPU scheduling** and **virtual memory** are linked. When a running process touches a page that is not in RAM, it gets a **page fault**: it blocks for `disk_latency` ticks while the page is loaded, and the scheduler gives the CPU to somebody else. That interaction is the core idea of the project.
 
-**Graded scope:** CPU scheduling + virtual memory management. Everything else (semaphores, deadlocks, IPC, checkpoints, fault injection, process tree, real-time, multi-core, labs, GUI) is an extension built on the same engine.
+**Graded scope:** CPU scheduling + virtual memory management. Everything else (semaphores, deadlocks, IPC, checkpoints, fault injection, process tree, multi-core, labs, GUI) is an extension built on the same engine.
 
 **Three programs use one library:**
 
@@ -118,7 +120,7 @@ Because it is ~0.5 MB, never put a `sim_t` on the stack in new code. Allocate it
 | Script | `bursts[64]` + `curr_burst_idx`; `page_refs[256]` + `curr_page_ref_idx` |
 | Memory | `pt[64]`: the page table (one entry per virtual page) |
 | Blocking info | `io_remaining`, `fault_remaining`, `fault_vpage`, `waiting_semaphore`, `waiting_resource`, `waiting_ipc_pid` |
-| Extensions | `sem_held[]`, `held_resources_mask`, period/deadline fields, `affinity_mask`, `parent_pid`, `zombie`, `orphaned` |
+| Extensions | `sem_held[]`, `held_resources_mask`, `parent_pid`, `zombie`, `orphaned`, `last_core` / `migrations` (core changes) |
 | Queue link | `next_proc`: index of the next process in the same ready queue |
 
 ### 4.3 Processes are scripts: the workload format (`src/engine/workload.c`)
@@ -165,7 +167,6 @@ stateDiagram-v2
     TERMINATED --> [*]
 ```
 
-(`PROC_SLEEPING` is used only by periodic real-time tasks between jobs, see 9.6.)
 
 ### 4.5 One tick: `sim_step()` (`src/engine/sim.c`)
 
@@ -174,15 +175,13 @@ stateDiagram-v2
 | # | Function | What happens |
 |---|---|---|
 | 1 | `admit_arrivals` | every `NEW` process whose `arrival_tick <= tick` becomes `READY` (event `ARRIVE`) |
-| 2 | `release_periodic_jobs` | periodic tasks whose next period started wake up (real-time only) |
-| 3 | `advance_io` | every `BLOCKED_IO` process: `io_remaining--`; at 0 it moves to the next burst and becomes `READY` (`WAKE_IO`) |
-| 4 | `advance_fault_service` | every `BLOCKED_FAULT` process: `fault_remaining--`; at 0 the page is loaded into a frame (evicting a victim if RAM is full) and the process becomes `READY` (`WAKE_FAULT`) |
-| 5 | `check_deadlines` | real-time only: log `DEADLINE_MISS` for late jobs |
-| 6 | `dispatch_idle_cores` | for every idle core, ask the scheduler `pick_next(core)`; mark that process `RUNNING`, count a context switch, record `start_tick` the first time (`DISPATCH`) |
-| 7 | `account_waiting` | every process still `READY` gets `total_wait_time++` |
-| 8 | `execute_core` (per core) | run one tick of the process on that core (see 4.6) |
-| 9 | `sim_resolve_deadlocks` | if a deadlock exists and automatic recovery is on, recover |
-| 10 | `tick++` | then, if every remaining process is blocked forever, log `STALLED` once |
+| 2 | `advance_io` | every `BLOCKED_IO` process: `io_remaining--`; at 0 it moves to the next burst and becomes `READY` (`WAKE_IO`) |
+| 3 | `advance_fault_service` | every `BLOCKED_FAULT` process: `fault_remaining--`; at 0 the page is loaded into a frame (evicting a victim if RAM is full) and the process becomes `READY` (`WAKE_FAULT`) |
+| 4 | `dispatch_idle_cores` | for every idle core, ask the scheduler `pick_next(core)`; mark that process `RUNNING`, count a context switch, record `start_tick` the first time (`DISPATCH`) |
+| 5 | `account_waiting` | every process still `READY` gets `total_wait_time++` |
+| 6 | `execute_core` (per core) | run one tick of the process on that core (see 4.6) |
+| 7 | `sim_resolve_deadlocks` | if a deadlock exists and automatic recovery is on, recover |
+| 8 | `tick++` | then, if every remaining process is blocked forever, log `STALLED` once |
 
 `sim_run` just calls `sim_step` until `sim_is_done` is true (everyone finished, or the system is stalled).
 
@@ -209,7 +208,7 @@ The ready queue is an **intrusive singly linked list built from array indices**:
 - Each PCB has `next_proc` = pid of the next process in the same queue (`-1` = end).
 - `sim_queue_push` (append at tail, O(1)), `sim_queue_pop` (take head, O(1)), `sim_queue_remove` (unlink one pid, O(n)).
 
-"Intrusive" means the link lives inside the PCB itself, so no extra memory is allocated and a `sim_t` copy keeps the queues intact. There are several queues: MLFQ uses them as its levels, the SMP scheduler as one queue per core, and every other policy only uses queue 0.
+"Intrusive" means the link lives inside the PCB itself, so no extra memory is allocated and a `sim_t` copy keeps the queues intact. There are three queues: MLFQ uses them as its levels, and every other policy only uses queue 0.
 
 ---
 
@@ -231,7 +230,7 @@ typedef struct sched_ops {
 - The engine only calls these hooks. It never knows which algorithm is active.
 - All schedulers sit in one array `SCHEDULERS[]` in `schedulers.c`. `sched_get_ops(policy)` indexes it. `sched_lookup("rr")` finds one by key or name (case-insensitive).
 - **Preemption** is done by the policy: `sched_preempt(s, core, pid, ...)` marks the process `READY`, frees the core and logs `PREEMPT`; the policy then puts the process back in its queue. The engine dispatches a new process on the free core in the next tick.
-- Helper `sched_take_best_ready(s, runs_before)`: one linear scan of queue 0 that removes the process that "runs before" all others. SJF, SRTF, CFS, BFS, RM and EDF use it with different comparison functions.
+- Helper `sched_take_best_ready(s, runs_before)`: one linear scan of queue 0 that removes the process that "runs before" all others. SJF, SRTF, CFS and BFS use it with different comparison functions.
 
 ### 5.2 The schedulers
 
@@ -242,25 +241,18 @@ typedef struct sched_ops {
 | `srtf` | SRTF | shortest **remaining** CPU burst; a newcomer that is strictly shorter preempts | yes | no |
 | `rr` | Round Robin | FIFO + time quantum (`quantum`, default 2) | yes (quantum) | no |
 | `mlfq` | MLFQ | 3 levels, quanta 2/4/8; using the whole quantum → demote; boost all to top every 50 ticks | yes | starting level |
-| `adaptive` | Adaptive | 2 levels: normal (slice 3) and "thrashing" (slice 1); aging moves a thrasher back | yes | no (computed) |
 | `cfs` | CFS | smallest virtual runtime first; vruntime grows slower for higher priority; 2-tick slices | yes | weight |
 | `bfs` | BFS | earliest virtual deadline first; deadline = now + 10 × (priority + 1); 2-tick slices | yes | deadline offset |
-| `rm` | Rate Monotonic | periodic tasks: shorter period = higher fixed priority | yes | no |
-| `edf` | EDF | periodic tasks: earliest absolute deadline first | yes | no |
-| `smp` | SMP | one Round Robin queue per core, cache-warm placement, stealing, balancing | yes (quantum) | no |
 
-How each one is built (all in `src/sched/schedulers.c` unless noted):
+How each one is built (all in `src/sched/schedulers.c`):
 
 - **FCFS:** `on_ready` = push at tail; `pick_next` = pop head. No `on_tick`.
 - **Round Robin:** `on_ready` resets `quantum_remaining`; `on_tick` decrements it; at 0, if anybody is waiting, `sched_preempt` + push to the tail, otherwise the running process simply gets a new quantum (no useless context switch).
 - **SJF:** same queue as FCFS, but `pick_next` scans for the smallest `bursts[curr].duration` of the current CPU burst (`shorter_burst`). Non-preemptive: no `on_tick`. Note: SJF *knows* burst lengths because they are in the script. A real OS has to predict them (exponential averaging), which we do not model.
 - **SRTF:** `pick_next` picks the smallest `remaining`. `on_ready` checks every core: if the newcomer's remaining time is **strictly** smaller than a running process's, that one is preempted (`srtf_preempt_for`). `on_tick` repeats the check against the queue.
 - **MLFQ:** queues 0, 1, 2 = levels with quanta {2, 4, 8} (`MLFQ_QUANTA`). A process enters at level `priority` (from the workload, clamped to 2). `on_tick`: when the quantum runs out, the process moves down one level and is preempted. A process that blocks for I/O *before* its quantum ends keeps its level, so interactive processes stay on top. Every 50 ticks (`MLFQ_BOOST_PERIOD`) all processes go back to level 0 (prevents starvation). `pick_next` takes from the highest non-empty level.
-- **Adaptive:** our own policy. A process is "thrashing" when it has more than 5 faults and has spent more than twice as long waiting for pages as running (`is_thrashing`). Thrashing processes go to queue 1 with a 1-tick slice; normal ones to queue 0 with a 3-tick slice. Queue 0 is served first. **Aging:** before each pick, one thrasher that has waited more than 15 ticks in total is moved back to queue 0, so nobody starves.
 - **CFS (simplified Linux CFS):** each process has a `vruntime`. Each tick it runs, `vruntime += 1024 × 100 / weight`, with weights {1024, 820, 640, 480, 320} for priority 0–4 (higher priority = heavier = vruntime grows slower = more CPU). `pick_next` = smallest `vruntime` (linear scan instead of the kernel's red-black tree). Slices are 2 ticks. `min_vruntime` is the minimum over runnable tasks and never goes down; a newly arrived task starts at `min_vruntime`, a task waking from I/O gets one slice of credit (`min_vruntime − 200`), like Linux's "fair sleepers".
 - **BFS (simplified Brain Fuck Scheduler):** when a process becomes ready (or its 2-tick slice ends) it gets `virtual_deadline = now + 10 × (priority + 1)`. `pick_next` = earliest deadline. With equal priorities it behaves like Round Robin with quantum 2.
-- **RM / EDF** (`src/sched/realtime.c`): see 9.6.
-- **SMP** (`src/sched/smp.c`): see 9.7.
 
 ### 5.3 Switching the scheduler while running
 
@@ -386,24 +378,11 @@ Waiting = turnaround − CPU time only when a process does no I/O and has no fau
 - A child that exits while the parent is not waiting becomes a **zombie** (its memory is already freed, only the entry remains). If the parent exits first, its children become **orphans**, adopted and later reaped by *init*.
 - Why declared children instead of copying the parent like real `fork()`? So every script is fixed in advance, and save/load and replay stay exact.
 
-### 9.6 Real-time scheduling: periodic tasks, RM and EDF (`src/sched/realtime.c`)
+### 9.6 Multiple cores
 
-- A periodic task: `proc T1 period=5 deadline=5 jobs=4 bursts=C2`. Its bursts are one **job**. After a job completes, the bursts rewind and the task sleeps (`PROC_SLEEPING`) until the next release (`release + period`).
-- Deadline = `release + relative deadline` (default = period). If a job is still unfinished at its deadline tick, `DEADLINE_MISS` is logged once (soft deadlines: the job keeps running).
-- **Rate Monotonic:** fixed priority, shorter period = higher priority. **EDF:** dynamic, earliest absolute deadline first. Both are preemptive; ties go to earlier arrival then lower pid. Aperiodic processes run in the background (lowest priority).
-- **Schedulability analysis** (`rt_analyze`): utilisation U = Σ Cᵢ / Tᵢ; RM is guaranteed if U ≤ n(2^(1/n) − 1) (Liu & Layland); EDF is feasible if U ≤ 1 (with deadlines = periods); hyperperiod = LCM of the periods.
-- Presets: `rt_rate_monotonic.txt`, `rt_deadline_miss.txt`. GUI: Real-time tab.
-
-### 9.7 Multi-core: SMP scheduler and affinity (`src/sched/smp.c`)
-
-- `cores N` (up to 4). With every policy except SMP, all cores share **one global ready queue**: each idle core calls `pick_next`.
-- **SMP** gives each core its own Round Robin queue (queue index = core number):
-  - **Placement** (`on_ready`): go back to the core the process last ran on (its cache is "warm"), else to the least-loaded core it is allowed on.
-  - **Stealing** (`pick_next`): an idle core with an empty queue takes a waiting process from the busiest core (`MIGRATE` event).
-  - **Balancing** (`on_tick`): every 4 ticks, if the busiest and idlest core differ by 2 or more, move one process.
-- **Affinity:** `affinity=0,2` = may run only on cores 0 and 2 (a bitmask). Only SMP honours it.
-- **Core changes** (a process running on a different core than last time) are counted for every policy and shown in Compare.
-- Preset: `smp_affinity.txt`.
+- `cores N` (up to 4) gives `running_pid[N]`. Every tick, `dispatch_idle_cores` asks the scheduler to fill each idle core, so all cores share **one global ready queue** (like Linux before per-CPU run queues).
+- **Core changes** (a process running on a different core than last time) are counted for every policy and shown in Compare. They stand for a cold cache after a migration.
+- There are no per-core queues and no CPU affinity in this version.
 
 ---
 
@@ -446,7 +425,7 @@ Live panels: cores, Gantt strip, process table, frame grid, metrics. Keys: Space
 - **Explain** (`explain.c`): narration written *inside the observer*, while the state that justified the decision is still visible ("SJF picks P2: shortest next CPU burst (4). Still waiting: P3=9, P4=5"), plus an algorithm card for each policy.
 - **Gantt / states / results** (`gantt.c`), **inspector** (`inspector.c`), **process builder** (`builder.c`).
 - **Compare view** (`compare*.c`): runs the same scenario under several algorithms on scratch copies (`sim_prepare_variant` = copy + detach observer + reset + set policy), then draws bar charts, a results table and one Gantt chart per algorithm. Page-replacement mode draws faults vs. frames (Belady detection) and textbook frame tables.
-- **Tabs:** Sync (semaphores, deadlock banner, Kill / Roll back buttons), Real-time, Tree.
+- **Tabs:** Sync (semaphores, deadlock banner, Kill / Roll back buttons), Tree.
 - **Labs view** (see 12).
 - Headless screenshot: `./prism-gui FILE --ticks 20 --shot out.png`.
 
@@ -473,7 +452,7 @@ Standalone algorithm cores with no simulation state. Each one turns an input int
   - classic 20-reference string, 3 frames: FIFO 15, LRU 12, OPT 9 faults (Clock 14)
   - Belady: FIFO 3 frames = 9 faults, 4 frames = 10
   - determinism: same input → same hash; snapshot/restore → same hash; reset + rerun → same hash
-  - semaphores (FIFO wake-up, producer-consumer bounds), deadlock detection/recovery, process tree, real-time, SMP, labs
+  - semaphores (FIFO wake-up, producer-consumer bounds), deadlock detection/recovery, process tree, labs
 - `make debug`: AddressSanitizer + UndefinedBehaviorSanitizer, leak check on. Must be clean.
 - `-Wall -Wextra -Wpedantic` with zero warnings.
 

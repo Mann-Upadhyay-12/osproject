@@ -28,7 +28,6 @@ Color state_color(proc_state_t state) {
         case PROC_BLOCKED_RESOURCE:
         case PROC_BLOCKED_IPC:      return (Color){190, 110, 230, 255};
         case PROC_BLOCKED_SEM:      return (Color){230,  95, 170, 255};
-        case PROC_SLEEPING:         return (Color){ 70, 120, 140, 255};
         case PROC_BLOCKED_WAIT:     return (Color){120, 200, 200, 255};
         case PROC_TERMINATED:       return (Color){ 75,  80,  90, 255};
         default:                    return (Color){ 50,  50,  50, 255};
@@ -90,16 +89,12 @@ static void draw_chip(float x, float y, int pid, const sim_t *s, const char *suf
 }
 
 int gui_ready_queue_rows(const sim_t *s) {
-    switch (s->sched_policy) {
-        case SCHED_MLFQ:
-        case SCHED_ADAPTIVE: return PRISM_MLFQ_QUEUES;
-        case SCHED_SMP:      return s->num_cores;
-        default:             return 1;
-    }
+    return s->sched_policy == SCHED_MLFQ ? PRISM_MLFQ_QUEUES : 1;
 }
 
 const char *gui_ready_queue_label(const sim_t *s, int row) {
-    return s->sched_policy == SCHED_SMP ? TextFormat("c%d", row) : TextFormat("Q%d", row);
+    (void)s;
+    return TextFormat("Q%d", row);
 }
 
 static void draw_ready_body(const sim_t *s, Rectangle r, float x, float y) {
