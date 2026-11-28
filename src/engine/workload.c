@@ -210,6 +210,18 @@ static void parse_semaphore(parse_ctx_t *ctx, const char *value) {
     }
 }
 
+static void parse_deadlock_recovery(parse_ctx_t *ctx, const char *value) {
+    char name[32] = "";
+    sscanf(value, "%31s", name);
+
+    deadlock_recovery_t how = DEADLOCK_RECOVERY_NONE;
+    if (!deadlock_recovery_lookup(name, &how)) {
+        fprintf(stderr, "%s:%d: unknown deadlock recovery '%s' (none, kill, rollback), using none\n", ctx->path,
+                ctx->lineno, name);
+    }
+    if (ctx->sim) ctx->sim->deadlock_recovery = how;
+}
+
 static void parse_sched(parse_ctx_t *ctx, const char *value) {
     char name[32] = "";
     sscanf(value, "%31s", name);
@@ -315,6 +327,7 @@ static void parse_line(parse_ctx_t *ctx, char *line) {
     else if (starts_with(line, "disk_latency")) parse_disk_latency(ctx, line + 12);
     else if (starts_with(line, "resource"))     parse_resource(ctx, line + 8);
     else if (starts_with(line, "semaphore"))    parse_semaphore(ctx, line + 9);
+    else if (starts_with(line, "deadlock_recovery")) parse_deadlock_recovery(ctx, line + 17);
     else if (starts_with(line, "sched"))        parse_sched(ctx, line + 5);
     else if (starts_with(line, "repl"))         parse_repl(ctx, line + 4);
     else if (starts_with(line, "quantum"))      parse_quantum(ctx, line + 7);

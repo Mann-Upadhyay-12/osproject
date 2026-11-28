@@ -138,17 +138,55 @@ static void report_resource_holders(const sim_t *s, const sim_resource_t *res) {
     printf("]\n");
 }
 
+static const char *waited_object(const sim_t *s, const pcb_t *p) {
+    if (p->state == PROC_BLOCKED_SEM && p->waiting_semaphore >= 0) return s->semaphores[p->waiting_semaphore].name;
+    if (p->state == PROC_BLOCKED_RESOURCE && p->waiting_resource >= 0) return s->resources[p->waiting_resource].name;
+    return "?";
+}
+
 static void report_deadlock_cycle(const sim_t *s) {
     printf("  %s%s[!!! DEADLOCK DETECTED !!!]%s Cycle: ", ANSI_BOLD, ANSI_RED, ANSI_RESET);
     for (int k = 0; k < s->deadlock_cycle_len; k++) {
-        sim_pid_t pid = s->deadlock_cycle[k];
-        printf("%sP%d(%s)%s -> ", ANSI_BOLD, pid, s->procs[pid].name, ANSI_RESET);
+        const pcb_t *p = &s->procs[s->deadlock_cycle[k]];
+        printf("%sP%d(%s)%s -[%s]-> ", ANSI_BOLD, p->pid, p->name, ANSI_RESET, waited_object(s, p));
     }
     if (s->deadlock_cycle_len > 0) {
         sim_pid_t first = s->deadlock_cycle[0];
         printf("%sP%d(%s)%s", ANSI_BOLD, first, s->procs[first].name, ANSI_RESET);
     }
-    printf("\n");
+    sim_pid_t victim = sim_deadlock_victim(s);
+    printf("\n  Victim              : P%d(%s) -- recover with --deadlock-recovery kill|rollback, or x / x rollback in -i\n",
+           victim, s->procs[victim].name);
+}
+
+static void report_matching_pids(const sim_t *s, const char *label, bool (*matches)(const sim_t *, sim_pid_t, int), int sem_id) {
+    printf(" | %s", label);
+    bool any = false;
+    for (sim_pid_t pid = 0; pid < s->num_processes; pid++) {
+        if (!matches(s, pid, sem_id)) continue;
+        printf(" P%d(%s)", pid, s->procs[pid].name);
+        any = true;
+    }
+    if (!any) printf(" -");
+}
+
+static bool holds_permit(const sim_t *s, sim_pid_t pid, int sem_id) {
+    return s->procs[pid].state != PROC_TERMINATED && s->procs[pid].sem_held[sem_id] > 0;
+}
+
+static bool waits_on(const sim_t *s, sim_pid_t pid, int sem_id) {
+    return s->procs[pid].state == PROC_BLOCKED_SEM && s->procs[pid].waiting_semaphore == sem_id;
+}
+
+static void report_semaphores(const sim_t *s) {
+    if (s->num_semaphores == 0) return;
+    printf("  Semaphores          : %d\n", s->num_semaphores);
+    for (int i = 0; i < s->num_semaphores; i++) {
+        printf("    S%d (%s): value %d of %d", i, s->semaphores[i].name, s->semaphores[i].value, s->semaphores[i].initial_value);
+        report_matching_pids(s, "held by", holds_permit, i);
+        report_matching_pids(s, "waiting", waits_on, i);
+        printf("\n");
+    }
 }
 
 void report_resources(const sim_t *s) {
@@ -159,12 +197,18 @@ void report_resources(const sim_t *s) {
         printf("    R%d (%s): %d/%d avail | Held by: ", r, res->name, res->available_instances, res->total_instances);
         report_resource_holders(s, res);
     }
+    report_semaphores(s);
 
     if (s->deadlock_detected) {
         report_deadlock_cycle(s);
+    } else if (sim_is_stalled(s)) {
+        printf("  Deadlock State      : %sSTALLED without a circular wait (waiting for a signal nobody will send)%s\n",
+               ANSI_YELLOW, ANSI_RESET);
     } else {
         printf("  Deadlock State      : %sNO DEADLOCK DETECTED (WFG Acyclic)%s\n", ANSI_GREEN, ANSI_RESET);
     }
+    printf("  Deadlock Recovery   : %s (detected %u, resolved %u)\n", deadlock_recovery_key(s->deadlock_recovery),
+           s->total_deadlocks_detected, s->total_deadlocks_recovered);
 }
 
 static void report_ipc(const sim_t *s) {

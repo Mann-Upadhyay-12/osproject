@@ -130,6 +130,7 @@ Foundation: events, processes, workload parsing, first scheduler, headless outpu
 - [x] Engine counting semaphores (`semaphore NAME VALUE`, bursts `wait:NAME` / `signal:NAME`, aliases `P:` / `V:`), FIFO waiter queue, `PROC_BLOCKED_SEM`, stall detection (`sim_is_stalled`, `EVENT_STALLED`)
 - [x] Presets `producer_consumer`, `dining_philosophers` (deadlocks), `dining_philosophers_fixed`, `readers_writers`; tests in `tests/test_sync.c`
 - [x] GUI: Sync tab (values, waiter queues, resources, who waits for what, deadlock banner), narration for wait/signal/wake/stall
+- [x] Semaphore deadlocks are detected and recoverable: a wait-for analysis over semaphore and resource waits finds the cycle (`sim_detect_deadlock`), per-process permit counts give a victim's permits back on kill or rollback (`sim_sem_undo`, `EVENT_SEM_UNDO`), `deadlock_recovery none|kill|rollback` resolves automatically (`sim_set_deadlock_recovery`, CLI `--deadlock-recovery`). Manual recovery: GUI Sync tab Kill / Roll back buttons (replayed on rewind), TUI `X` / `A`, CLI shell `x [rollback]`. Preset `dining_philosophers_recovery`; tests in `tests/test_deadlock.c`
 
 ## Milestone 18 — Real-time scheduling
 - [x] Periodic tasks (`period=`, `deadline=`, `jobs=` on a `proc` line; `PROC_SLEEPING` between jobs), job release / completion / deadline-miss events

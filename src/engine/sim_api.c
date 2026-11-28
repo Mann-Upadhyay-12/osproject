@@ -200,6 +200,7 @@ void sim_reset(sim_t *s) {
     fresh->disk_latency = s->disk_latency;
     fresh->prng_state = s->seed ? s->seed : fresh->prng_state;
     fresh->default_quantum = s->default_quantum;
+    fresh->deadlock_recovery = s->deadlock_recovery;
 
     for (int r = 0; r < s->num_resources; r++) {
         sim_add_resource(fresh, s->resources[r].name, s->resources[r].total_instances);
@@ -277,6 +278,15 @@ int sim_set_cores(sim_t *s, int ncores) {
 int sim_set_disk_latency(sim_t *s, int ticks) {
     if (ticks < 1 || ticks > UINT16_MAX) return SIM_ERR_INVALID;
     s->disk_latency = ticks;
+    return SIM_OK;
+}
+
+int sim_set_deadlock_recovery(sim_t *s, const char *name) {
+    deadlock_recovery_t how;
+    if (!deadlock_recovery_lookup(name, &how)) return SIM_ERR_NAME;
+
+    s->deadlock_recovery = how;
+    sim_resolve_deadlocks(s);
     return SIM_OK;
 }
 

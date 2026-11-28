@@ -360,13 +360,19 @@ void explain_event(gui_t *g, const sim_event_t *ev) {
                     n, p->finish_tick, p->finish_tick, (uint64_t)p->arrival_tick, turnaround, p->total_wait_time);
             break;
         }
-        case EVENT_PROC_KILLED: explain_narrate(g, ev, "%s was killed (fault injection).", n); break;
+        case EVENT_PROC_KILLED:
+            explain_narrate(g, ev, "%s was killed (%s).", n, sim_in_deadlock_cycle(s, ev->pid) ? "to break the deadlock" : "fault injection");
+            break;
         case EVENT_PAGE_ACCESS: break;
         case EVENT_SEM_WAIT:
         case EVENT_SEM_BLOCKED:
         case EVENT_SEM_SIGNAL:
         case EVENT_SEM_WAKE:
         case EVENT_STALLED:
+        case EVENT_SEM_UNDO:
+        case EVENT_DEADLOCK_DETECTED:
+        case EVENT_DEADLOCK_RESOLVED:
+        case EVENT_CHECKPOINT_RESTORED:
             explain_sync_event(g, ev);
             break;
         case EVENT_JOB_RELEASE:

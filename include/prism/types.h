@@ -123,8 +123,16 @@ typedef enum {
     EVENT_WAIT_BLOCKED,
     EVENT_ZOMBIE,
     EVENT_REAP,
-    EVENT_ORPHAN
+    EVENT_ORPHAN,
+    EVENT_SEM_UNDO
 } event_type_t;
+
+typedef enum {
+    DEADLOCK_RECOVERY_NONE = 0,
+    DEADLOCK_RECOVERY_KILL,
+    DEADLOCK_RECOVERY_ROLLBACK,
+    DEADLOCK_RECOVERY_COUNT
+} deadlock_recovery_t;
 
 typedef struct {
     tick_t       tick;

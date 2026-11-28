@@ -53,6 +53,7 @@ bool sim_sem_wait(sim_t *s, sim_pid_t pid, int32_t sem_id) {
 
     if (sem->value > 0) {
         sem->value--;
+        p->sem_held[sem_id]++;
         sim_log_event(s, EVENT_SEM_WAIT, pid, p->assigned_core, sem_id, sem->value);
         return true;
     }
@@ -62,26 +63,47 @@ bool sim_sem_wait(sim_t *s, sim_pid_t pid, int32_t sem_id) {
     p->waiting_semaphore = (int16_t)sem_id;
     enqueue_waiter(sem, pid);
     sim_log_event(s, EVENT_SEM_BLOCKED, pid, p->assigned_core, sem_id, sem->num_waiters);
+    sim_detect_deadlock(s);
     return false;
 }
 
 static void wake_waiter(sim_t *s, sim_semaphore_t *sem, int32_t sem_id, sim_pid_t signaller) {
     pcb_t *woken = &s->procs[dequeue_waiter(sem)];
     woken->waiting_semaphore = -1;
+    woken->sem_held[sem_id]++;
     woken->curr_burst_idx++;
     woken->state = PROC_READY;
     sim_log_event(s, EVENT_SEM_WAKE, woken->pid, NO_CORE, sem_id, signaller);
     sched_get_ops(s->sched_policy)->on_ready(s, woken->pid);
 }
 
+static void post_permit(sim_t *s, sim_pid_t pid, int32_t sem_id, event_type_t reason, int core) {
+    sim_semaphore_t *sem = &s->semaphores[sem_id];
+    s->procs[pid].sem_held[sem_id]--;
+    if (sem->num_waiters == 0) sem->value++;
+    sim_log_event(s, reason, pid, core, sem_id, sem->value);
+    if (sem->num_waiters > 0) wake_waiter(s, sem, sem_id, pid);
+}
+
 bool sim_sem_signal(sim_t *s, sim_pid_t pid, int32_t sem_id) {
     if (!is_valid_pid(s, pid) || !is_valid_semaphore(s, sem_id)) return false;
 
-    sim_semaphore_t *sem = &s->semaphores[sem_id];
-    if (sem->num_waiters == 0) sem->value++;
-    sim_log_event(s, EVENT_SEM_SIGNAL, pid, s->procs[pid].assigned_core, sem_id, sem->value);
-    if (sem->num_waiters > 0) wake_waiter(s, sem, sem_id, pid);
+    post_permit(s, pid, sem_id, EVENT_SEM_SIGNAL, s->procs[pid].assigned_core);
     return true;
+}
+
+int sim_sem_undo(sim_t *s, sim_pid_t pid, const int32_t keep[PRISM_MAX_SEMAPHORES]) {
+    if (!is_valid_pid(s, pid)) return 0;
+
+    int returned = 0;
+    for (int32_t i = 0; i < s->num_semaphores; i++) {
+        int32_t kept_permits = keep && keep[i] > 0 ? keep[i] : 0;
+        while (s->procs[pid].sem_held[i] > kept_permits) {
+            post_permit(s, pid, i, EVENT_SEM_UNDO, NO_CORE);
+            returned++;
+        }
+    }
+    return returned;
 }
 
 void sim_sem_forget(sim_t *s, sim_pid_t pid) {

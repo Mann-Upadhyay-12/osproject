@@ -30,6 +30,8 @@ extern const char *const g_sys_titles[NODE_SYS_COUNT];
 #define GUI_HIST_TICKS  4096
 #define GUI_MAX_TOKENS  192
 #define GUI_MAX_PATH    5
+#define GUI_MAX_PRESETS    32
+#define GUI_MAX_RECOVERIES 64
 
 typedef struct {
     int     pid;
@@ -66,6 +68,11 @@ typedef struct {
     char            error[160];
     uint64_t        rng;
 } builder_t;
+
+typedef struct {
+    tick_t              tick;
+    deadlock_recovery_t how;
+} recovery_record_t;
 
 typedef enum { MODE_EDIT = 0, MODE_RUN } gui_mode_t;
 typedef enum { VIEW_SIM = 0, VIEW_COMPARE, VIEW_LABS, VIEW_COUNT } gui_view_t;
@@ -130,6 +137,9 @@ typedef struct gui {
     double      anim_now;
     float       anim_duration;
 
+    recovery_record_t recoveries[GUI_MAX_RECOVERIES];
+    int         num_recoveries;
+
     builder_t   builder;
 
     char        path[256];
@@ -137,8 +147,8 @@ typedef struct gui {
     double      status_time;
     bool        status_bad;
     int         preset_selected;
-    char        presets[16][128];
-    const char *preset_items[17];
+    char        presets[GUI_MAX_PRESETS][128];
+    const char *preset_items[GUI_MAX_PRESETS + 1];
     int         num_presets;
 } gui_t;
 
@@ -149,6 +159,8 @@ void gui_step_tick(gui_t *g);
 void gui_step_event(gui_t *g);
 void gui_seek(gui_t *g, tick_t target);
 void gui_step_back(gui_t *g);
+void gui_recover_deadlock(gui_t *g, deadlock_recovery_t how);
+void gui_set_deadlock_recovery(gui_t *g, deadlock_recovery_t how);
 bool gui_start_running(gui_t *g);
 bool gui_validate(const gui_t *g, char *msg, size_t n);
 void gui_load(gui_t *g, const char *path);

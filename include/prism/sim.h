@@ -87,6 +87,7 @@ typedef struct sim {
     bool               deadlock_detected;
     sim_pid_t          deadlock_cycle[PRISM_MAX_PROCESSES];
     int32_t            deadlock_cycle_len;
+    deadlock_recovery_t deadlock_recovery;
 
     checkpoint_t       checkpoints[PRISM_MAX_CHECKPOINTS];
     uint32_t           total_checkpoints;
@@ -151,6 +152,7 @@ int32_t sim_find_semaphore(const sim_t *s, const char *name);
 bool sim_sem_wait(sim_t *s, sim_pid_t pid, int32_t sem_id);
 bool sim_sem_signal(sim_t *s, sim_pid_t pid, int32_t sem_id);
 void sim_sem_forget(sim_t *s, sim_pid_t pid);
+int  sim_sem_undo(sim_t *s, sim_pid_t pid, const int32_t keep[PRISM_MAX_SEMAPHORES]);
 
 #define PRISM_INIT_PID (-1)
 bool sim_tree_fork(sim_t *s, pcb_t *parent);
@@ -162,12 +164,19 @@ int  sim_tree_live_children(const sim_t *s, sim_pid_t parent);
 bool sim_detect_deadlock(sim_t *s);
 bool sim_recover_deadlock_terminate(sim_t *s);
 bool sim_recover_deadlock_rollback(sim_t *s);
+bool sim_recover_deadlock(sim_t *s, deadlock_recovery_t how);
+void sim_resolve_deadlocks(sim_t *s);
+sim_pid_t sim_deadlock_victim(const sim_t *s);
+bool sim_in_deadlock_cycle(const sim_t *s, sim_pid_t pid);
+bool deadlock_recovery_lookup(const char *name, deadlock_recovery_t *out);
+const char *deadlock_recovery_key(deadlock_recovery_t how);
 
 bool sim_ipc_send(sim_t *s, sim_pid_t sender, sim_pid_t receiver, int16_t msg_id, int16_t data);
 bool sim_ipc_recv(sim_t *s, sim_pid_t receiver, sim_pid_t expected_sender, int16_t *msg_id_out, int16_t *data_out);
 
 uint32_t sim_checkpoint_create(sim_t *s, sim_pid_t pid);
 bool sim_checkpoint_restore(sim_t *s, sim_pid_t pid, uint32_t checkpoint_id);
+int  sim_checkpoint_slot(const sim_t *s, sim_pid_t pid);
 
 bool sim_inject_kill(sim_t *s, sim_pid_t pid);
 bool sim_inject_shrink_ram(sim_t *s, int new_frames);

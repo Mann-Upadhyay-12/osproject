@@ -24,6 +24,7 @@
 #define MAX_FRAMES_SHOWN    12
 #define FRAMES_PER_ROW      4
 #define MAX_RESOURCES_SHOWN 4
+#define CYCLE_TAIL_COLS     6
 #define EVENT_LOG_LINES     5
 #define EVENT_LOG_HEIGHT    7
 
@@ -243,22 +244,42 @@ static int draw_frames(const sim_t *s, int y) {
     return first_row + (s->total_frames > 8 ? 3 : 2) + 1;
 }
 
+static void draw_deadlock_cycle(const sim_t *s, int y, int x) {
+    attron(COLOR_PAIR(PAIR_BLOCKED) | A_BOLD);
+    mvprintw(y, x, "[! DEADLOCK:");
+    int room = getmaxx(stdscr) - CYCLE_TAIL_COLS;
+    for (int k = 0; k < s->deadlock_cycle_len && getcurx(stdscr) < room; k++) printw(" P%d", s->deadlock_cycle[k]);
+    printw(" !]");
+    attroff(COLOR_PAIR(PAIR_BLOCKED) | A_BOLD);
+
+    sim_pid_t victim = sim_deadlock_victim(s);
+    mvprintw(y + 1, x, "Victim P%d (%s): X kill, A auto", victim, s->procs[victim].name);
+}
+
+static int draw_deadlock_status(const sim_t *s, int y, int x) {
+    if (s->deadlock_detected) {
+        draw_deadlock_cycle(s, y, x);
+        return y + 2;
+    }
+    if (sim_is_stalled(s)) {
+        attron(COLOR_PAIR(PAIR_BLOCKED));
+        mvprintw(y, x, "[Stalled: no circular wait]");
+        attroff(COLOR_PAIR(PAIR_BLOCKED));
+    } else {
+        attron(COLOR_PAIR(PAIR_RUNNING));
+        mvprintw(y, x, "[Status: Healthy (Acyclic WFG)]");
+        attroff(COLOR_PAIR(PAIR_RUNNING));
+    }
+    mvprintw(y + 1, x, "Auto recovery: %s (A)", deadlock_recovery_key(s->deadlock_recovery));
+    return y + 2;
+}
+
 static void draw_resources(const sim_t *s, int y) {
     int x = MEMORY_COLUMN_X;
     mvprintw(y, x, "RESOURCES & DEADLOCK ENGINE:");
     mvhline(y + 1, x, '-', 40);
 
-    if (s->deadlock_detected) {
-        attron(COLOR_PAIR(PAIR_BLOCKED) | A_BOLD);
-        mvprintw(y + 2, x, "[! DEADLOCK DETECTED (WFG Cycle) !]");
-        attroff(COLOR_PAIR(PAIR_BLOCKED) | A_BOLD);
-    } else {
-        attron(COLOR_PAIR(PAIR_RUNNING));
-        mvprintw(y + 2, x, "[Status: Healthy (Acyclic WFG)]");
-        attroff(COLOR_PAIR(PAIR_RUNNING));
-    }
-
-    int row = y + 3;
+    int row = draw_deadlock_status(s, y + 2, x);
     for (int r = 0; r < s->num_resources && r < MAX_RESOURCES_SHOWN; r++, row++) {
         const sim_resource_t *res = &s->resources[r];
         mvprintw(row, x, "R%d (%s): %d/%d avail | Held by P%d",
@@ -346,6 +367,18 @@ static void reset_to_start(tui_t *t) {
     t->compare_stale = true;
 }
 
+static void recover_from_deadlock(tui_t *t) {
+    if (!t->sim->deadlock_detected) return;
+    history_push(t);
+    sim_recover_deadlock(t->sim, DEADLOCK_RECOVERY_KILL);
+}
+
+static void cycle_deadlock_recovery(tui_t *t) {
+    deadlock_recovery_t next = (deadlock_recovery_t)((t->sim->deadlock_recovery + 1) % DEADLOCK_RECOVERY_COUNT);
+    history_push(t);
+    sim_set_deadlock_recovery(t->sim, deadlock_recovery_key(next));
+}
+
 static bool handle_key(tui_t *t, int key) {
     switch (key) {
         case 'q': case 'Q': t->running = false; break;
@@ -362,6 +395,8 @@ static bool handle_key(tui_t *t, int key) {
         case 'd': case 'D':
             if (t->sim->total_frames > 2) sim_inject_shrink_ram(t->sim, t->sim->total_frames - 2);
             break;
+        case 'x': case 'X': recover_from_deadlock(t); break;
+        case 'a': case 'A': cycle_deadlock_recovery(t); break;
         case KEY_UP:
             if (t->selected > 0) t->selected--;
             break;

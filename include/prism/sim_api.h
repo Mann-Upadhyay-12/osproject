@@ -47,6 +47,7 @@ int  sim_set_repl(sim_t *s, const char *name);
 int  sim_set_frames(sim_t *s, int nframes);
 int  sim_set_cores(sim_t *s, int ncores);
 int  sim_set_disk_latency(sim_t *s, int ticks);
+int  sim_set_deadlock_recovery(sim_t *s, const char *name);
 
 bool sim_run_until(sim_t *s, tick_t t);
 #define PRISM_STEP_EVENT_MAX_TICKS 100000

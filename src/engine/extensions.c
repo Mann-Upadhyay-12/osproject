@@ -34,6 +34,7 @@ bool sim_inject_kill(sim_t *s, sim_pid_t pid) {
         sim_queue_remove(s, q, pid);
     }
     sim_sem_forget(s, pid);
+    sim_sem_undo(s, pid, NULL);
     sim_release_all_resources(s, pid);
 
     p->state = PROC_TERMINATED;
@@ -43,6 +44,7 @@ bool sim_inject_kill(sim_t *s, sim_pid_t pid) {
 
     sim_log_event(s, EVENT_PROC_KILLED, pid, NO_CORE, 0, 0);
     sim_tree_on_exit(s, p);
+    if (sim_in_deadlock_cycle(s, pid)) sim_detect_deadlock(s);
     return true;
 }
 
@@ -156,102 +158,10 @@ bool sim_release_resource(sim_t *s, sim_pid_t pid, int32_t resource_id) {
     return true;
 }
 
-static void build_wait_for_graph(const sim_t *s, sim_pid_t waits_for[]) {
-    for (int i = 0; i < s->num_processes; i++) {
-        waits_for[i] = NO_PROCESS;
-
-        const pcb_t *p = &s->procs[i];
-        if (p->state != PROC_BLOCKED_RESOURCE || p->waiting_resource < 0) continue;
-
-        sim_pid_t holder = s->resources[p->waiting_resource].owner_pid;
-        if (holder >= 0 && holder != i) waits_for[i] = holder;
-    }
-}
-
-static void record_deadlock(sim_t *s, sim_pid_t start, const sim_pid_t cycle[], int len) {
-    s->deadlock_detected = true;
-    s->deadlock_cycle_len = len;
-    for (int k = 0; k < len; k++) {
-        s->deadlock_cycle[k] = cycle[k];
-    }
-    s->total_deadlocks_detected++;
-    sim_log_event(s, EVENT_DEADLOCK_DETECTED, start, NO_CORE, len, 0);
-}
-
-bool sim_detect_deadlock(sim_t *s) {
-    s->deadlock_detected = false;
-    s->deadlock_cycle_len = 0;
-
-    sim_pid_t waits_for[PRISM_MAX_PROCESSES];
-    build_wait_for_graph(s, waits_for);
-
-    for (sim_pid_t start = 0; start < s->num_processes; start++) {
-        if (waits_for[start] == NO_PROCESS) continue;
-
-        bool visited[PRISM_MAX_PROCESSES] = {false};
-        sim_pid_t path[PRISM_MAX_PROCESSES];
-        int path_len = 0;
-
-        for (sim_pid_t curr = start; curr != NO_PROCESS && !visited[curr]; curr = waits_for[curr]) {
-            visited[curr] = true;
-            path[path_len++] = curr;
-            if (waits_for[curr] == start) {
-                record_deadlock(s, start, path, path_len);
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 void sim_release_all_resources(sim_t *s, sim_pid_t pid) {
     for (int r = 0; r < s->num_resources; r++) {
         if (holds_resource(&s->procs[pid], r)) sim_release_resource(s, pid, r);
     }
-}
-
-static sim_pid_t deadlock_victim(const sim_t *s) {
-    return s->deadlock_cycle[s->deadlock_cycle_len - 1];
-}
-
-static bool has_deadlock(const sim_t *s) {
-    return s->deadlock_detected && s->deadlock_cycle_len > 0;
-}
-
-bool sim_recover_deadlock_terminate(sim_t *s) {
-    if (!has_deadlock(s)) return false;
-
-    sim_pid_t victim = deadlock_victim(s);
-    sim_release_all_resources(s, victim);
-    sim_inject_kill(s, victim);
-
-    s->total_deadlocks_recovered++;
-    sim_log_event(s, EVENT_DEADLOCK_RESOLVED, victim, NO_CORE, 0, 0);
-    sim_detect_deadlock(s);
-    return true;
-}
-
-static int find_checkpoint_slot(const sim_t *s, sim_pid_t pid) {
-    for (int i = 0; i < PRISM_MAX_CHECKPOINTS; i++) {
-        if (s->checkpoints[i].valid && s->checkpoints[i].pid == pid) return i;
-    }
-    return -1;
-}
-
-bool sim_recover_deadlock_rollback(sim_t *s) {
-    if (!has_deadlock(s)) return false;
-
-    sim_pid_t victim = deadlock_victim(s);
-    int slot = find_checkpoint_slot(s, victim);
-    if (slot < 0) return sim_recover_deadlock_terminate(s);
-
-    sim_release_all_resources(s, victim);
-    sim_checkpoint_restore(s, victim, s->checkpoints[slot].checkpoint_id);
-
-    s->total_deadlocks_recovered++;
-    sim_log_event(s, EVENT_DEADLOCK_RESOLVED, victim, NO_CORE, 1, 0);
-    sim_detect_deadlock(s);
-    return true;
 }
 
 static void wake_ipc_receiver(sim_t *s, sim_pid_t sender, sim_pid_t receiver) {
@@ -307,6 +217,13 @@ bool sim_ipc_recv(sim_t *s, sim_pid_t receiver, sim_pid_t expected_sender,
     return false;
 }
 
+int sim_checkpoint_slot(const sim_t *s, sim_pid_t pid) {
+    for (int i = 0; i < PRISM_MAX_CHECKPOINTS; i++) {
+        if (s->checkpoints[i].valid && s->checkpoints[i].pid == pid) return i;
+    }
+    return -1;
+}
+
 static int free_checkpoint_slot(const sim_t *s) {
     for (int i = 0; i < PRISM_MAX_CHECKPOINTS; i++) {
         if (!s->checkpoints[i].valid) return i;
@@ -351,6 +268,7 @@ bool sim_checkpoint_restore(sim_t *s, sim_pid_t pid, uint32_t checkpoint_id) {
                        (checkpoint_id == 0 || s->checkpoints[i].checkpoint_id == checkpoint_id);
         if (!matches) continue;
 
+        sim_sem_forget(s, pid);
         restore_progress(&s->procs[pid], &s->checkpoints[i].saved_pcb);
         notify_ready(s, pid);
         sim_log_event(s, EVENT_CHECKPOINT_RESTORED, pid, NO_CORE,

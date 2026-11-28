@@ -140,6 +140,7 @@ static void test_dining_philosophers_deadlock_and_fix(void) {
     ASSERT_EQ(s->completed_processes, 0);
     for (int i = 0; i < 5; i++) ASSERT_EQ(s->procs[i].state, PROC_BLOCKED_SEM);
     ASSERT_EQ(count_events(s, EVENT_STALLED), 1);
+    ASSERT_EQ(count_events(s, EVENT_DEADLOCK_DETECTED), 1);
 
     tick_t stalled_at = s->tick;
     ASSERT_FALSE(sim_step(s));

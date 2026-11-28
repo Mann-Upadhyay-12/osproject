@@ -259,6 +259,15 @@ With 12 frames there are only the 12 cold faults. Once the working set no longer
 ```
 Snapshots the machine at tick 15, runs to completion, restores the snapshot, runs again, and checks that both runs end with the same FNV-1a trace hash.
 
+### Deadlocks on semaphores (dining philosophers)
+```bash
+./prism-cli --workload workloads/dining_philosophers.txt                          # stops: cycle Phil0 -> ... -> Phil4
+./prism-cli --workload workloads/dining_philosophers.txt --deadlock-recovery kill  # victim killed, its fork goes back
+./prism-cli --workload workloads/dining_philosophers_recovery.txt                 # checkpoints + rollback: all 5 eat
+./prism-cli --workload workloads/dining_philosophers.txt -i                       # r, then x (kill) or x rollback
+```
+The deadlock engine follows semaphore waits as well as resource waits: a process that waits on a semaphore is stuck when every process that could still `signal` it is stuck too, and a cycle among stuck processes is reported with its victim. Killing or rolling back the victim gives back the permits it holds (like `SEM_UNDO`). `deadlock_recovery none|kill|rollback` in a scenario file (or the GUI Sync tab) resolves deadlocks automatically; the default `none` stops at the deadlock so you can see it. `dining_philosophers_fixed.txt` avoids it by ordering the forks.
+
 Other demos: `--compare-sched`, `--compare-vm`, `--deadlock-demo` (wait-for-graph cycle detection and checkpoint rollback), `--all-exp`.
 
 A flag given on the command line overrides the matching line of the workload file:
@@ -351,6 +360,8 @@ Press `C` for the scheduler comparison: the scenario on screen is rewound and ru
 | `C` | Toggle the scheduler comparison table |
 | `K` | Fault injection: kill the selected process |
 | `D` | Fault injection: remove 2 frames of RAM |
+| `X` | Break the current deadlock by killing the victim (its forks / resources go back) |
+| `A` | Next automatic deadlock recovery (none, kill, rollback), applied live |
 | `Up` / `Down` | Select a process |
 | `+` / `-` | Faster / slower |
 | `R` | Reset to tick 0 |

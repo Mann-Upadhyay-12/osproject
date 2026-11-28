@@ -28,6 +28,7 @@ void gui_reset_view_state(gui_t *g) {
 
 void gui_enter_edit(gui_t *g) {
     sim_reset(g->sim);
+    g->num_recoveries = 0;
     g->mode = MODE_EDIT;
     g->playing = false;
     gui_reset_view_state(g);
@@ -51,22 +52,90 @@ static void record_history(gui_t *g) {
     g->history_len++;
 }
 
+static bool replay_recorded_recoveries(gui_t *g) {
+    bool replayed = false;
+    for (int i = 0; i < g->num_recoveries; i++) {
+        if (g->recoveries[i].tick == g->sim->tick) replayed |= sim_recover_deadlock(g->sim, g->recoveries[i].how);
+    }
+    return replayed;
+}
+
+static const char *victim_name(const sim_t *s) {
+    sim_pid_t victim = sim_deadlock_victim(s);
+    return victim >= 0 ? s->procs[victim].name : "?";
+}
+
+static void report_deadlock_news(gui_t *g, uint32_t detected_before, uint32_t recovered_before) {
+    const sim_t *s = g->sim;
+    if (s->total_deadlocks_recovered > recovered_before) {
+        gui_status(g, false, "Deadlock at tick %" PRIu64 " resolved automatically (%s). The Explain tab tells the story.",
+                   (uint64_t)s->tick, deadlock_recovery_key(s->deadlock_recovery));
+        return;
+    }
+    bool new_deadlock = s->total_deadlocks_detected > detected_before && s->deadlock_detected;
+    if (!new_deadlock) return;
+
+    g->playing = false;
+    g->left_tab = LTAB_SYNC;
+    gui_status(g, true, "Deadlock at tick %" PRIu64 ": circular wait. Recover in the Sync tab (kill or roll back %s), or Reset (R).",
+               (uint64_t)s->tick, victim_name(s));
+}
+
 void gui_step_tick(gui_t *g) {
     if (sim_is_done(g->sim)) return;
+    uint32_t detected_before = g->sim->total_deadlocks_detected;
+    uint32_t recovered_before = g->sim->total_deadlocks_recovered;
     sim_step(g->sim);
     record_history(g);
-    if (!g->replaying && sim_is_done(g->sim)) gui_report_end(g);
+    bool replayed = replay_recorded_recoveries(g);
+    if (g->replaying) return;
+
+    if (replayed) {
+        gui_status(g, false, "Re-applied the deadlock recovery you chose at tick %" PRIu64 ".", (uint64_t)g->sim->tick);
+    } else {
+        report_deadlock_news(g, detected_before, recovered_before);
+    }
+    if (sim_is_done(g->sim)) gui_report_end(g);
 }
 
 void gui_report_end(gui_t *g) {
+    if (g->sim->deadlock_detected) {
+        g->left_tab = LTAB_SYNC;
+        gui_status(g, true, "Deadlock at tick %" PRIu64 ": circular wait. Recover in the Sync tab (kill or roll back %s), or Reset (R).",
+                   (uint64_t)g->sim->tick, victim_name(g->sim));
+        return;
+    }
     if (sim_is_stalled(g->sim)) {
         g->left_tab = LTAB_SYNC;
-        gui_status(g, true, "Deadlock at tick %" PRIu64 ": every live process is blocked. The Sync tab shows who waits for what; "
+        gui_status(g, true, "Stalled at tick %" PRIu64 ": every live process is blocked. The Sync tab shows who waits for what; "
                    "Reset (R) to edit.", (uint64_t)g->sim->tick);
         return;
     }
     gui_status(g, false, "Finished at tick %" PRIu64 ". See the Results table, rewind with B, or open Compare (Tab).",
                (uint64_t)g->sim->tick);
+}
+
+void gui_recover_deadlock(gui_t *g, deadlock_recovery_t how) {
+    sim_t *s = g->sim;
+    sim_pid_t victim = sim_deadlock_victim(s);
+    if (victim < 0) return;
+
+    if (g->num_recoveries < GUI_MAX_RECOVERIES) g->recoveries[g->num_recoveries++] = (recovery_record_t){s->tick, how};
+    sim_recover_deadlock(s, how);
+    bool killed = s->procs[victim].state == PROC_TERMINATED;
+    gui_status(g, false, "%s %s and gave back what it held. Run or Step to continue.", s->procs[victim].name,
+               killed ? "was killed" : "was rolled back to its checkpoint");
+}
+
+void gui_set_deadlock_recovery(gui_t *g, deadlock_recovery_t how) {
+    uint32_t recovered_before = g->sim->total_deadlocks_recovered;
+    sim_set_deadlock_recovery(g->sim, deadlock_recovery_key(how));
+    if (g->sim->total_deadlocks_recovered > recovered_before) {
+        gui_status(g, false, "Deadlock resolved now (%s); from here on deadlocks are resolved automatically.",
+                   deadlock_recovery_key(how));
+    } else {
+        gui_status(g, false, "Deadlock recovery: %s (applies live, saved with the scenario)", deadlock_recovery_key(how));
+    }
 }
 
 bool gui_start_running(gui_t *g) {
@@ -198,6 +267,7 @@ void gui_fit_view(gui_t *g) {
 }
 
 static void enter_fresh_edit_mode(gui_t *g) {
+    g->num_recoveries = 0;
     g->mode = MODE_EDIT;
     g->playing = false;
     g->selected = (node_ref_t){NODE_NONE, 0};

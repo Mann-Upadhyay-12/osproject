@@ -41,6 +41,7 @@ const char *event_type_str(event_type_t type) {
         case EVENT_ZOMBIE:              return "ZOMBIE";
         case EVENT_REAP:                return "REAP";
         case EVENT_ORPHAN:              return "ORPHAN";
+        case EVENT_SEM_UNDO:            return "SEM_UNDO";
         default:                        return "UNKNOWN";
     }
 }

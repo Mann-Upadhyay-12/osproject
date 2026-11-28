@@ -87,6 +87,9 @@ static void write_settings(FILE *fp, const sim_t *s) {
     for (int i = 0; i < s->num_semaphores; i++) {
         fprintf(fp, "semaphore %s %d\n", s->semaphores[i].name, s->semaphores[i].initial_value);
     }
+    if (s->deadlock_recovery != DEADLOCK_RECOVERY_NONE) {
+        fprintf(fp, "deadlock_recovery %s\n", deadlock_recovery_key(s->deadlock_recovery));
+    }
 }
 
 static void write_page_refs(FILE *fp, const pcb_t *p) {

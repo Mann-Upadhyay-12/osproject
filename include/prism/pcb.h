@@ -50,10 +50,12 @@ typedef struct {
     int16_t            waiting_resource;
     int16_t            waiting_ipc_pid;
     int16_t            waiting_semaphore;
+    int32_t            sem_held[PRISM_MAX_SEMAPHORES];
 
     uint16_t           held_resources_mask;
 
     uint16_t           num_checkpoints;
+    uint16_t           deadlock_rollbacks;
 
     uint16_t           period;
     uint16_t           relative_deadline;

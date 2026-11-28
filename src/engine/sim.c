@@ -599,6 +599,7 @@ bool sim_step(sim_t *s) {
     for (int c = 0; c < s->num_cores; c++) {
         execute_core(s, c);
     }
+    sim_resolve_deadlocks(s);
 
     s->tick++;
     s->gantt_count++;

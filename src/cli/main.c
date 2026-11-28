@@ -19,6 +19,7 @@ typedef struct {
     uint64_t        seed;
     const char     *sched_name;
     const char     *repl_name;
+    const char     *recovery_name;
     bool            cores_given;
     bool            frames_given;
     bool            latency_given;
@@ -39,10 +40,12 @@ static void print_usage(FILE *out) {
         "  --sched NAME        fcfs | sjf | srtf | rr | mlfq | adaptive | cfs | bfs | rm | edf | smp (default rr)\n"
         "  --repl NAME         fifo | lru | clock | opt (default lru)\n"
         "  --seed N            PRNG seed (default 42)\n"
+        "  --deadlock-recovery none | kill | rollback\n"
+        "                      resolve deadlocks automatically (default none: the run stops at the deadlock)\n"
         "  --csv               per-process results as CSV\n"
         "  --no-gantt          omit the Gantt chart\n"
         "  --step, -s          print the machine state after every tick\n"
-        "  --interactive, -i   step / rewind / inject faults from a prompt\n"
+        "  --interactive, -i   step / rewind / inject faults / recover from deadlocks at a prompt\n"
         "  --exp1 | --exp2 | --exp3 | --all-exp\n"
         "  --compare-sched | --compare-vm | --deadlock-demo | --rewind-demo\n"
         "  --help, -h\n"
@@ -103,6 +106,13 @@ static int parse_args(int argc, char **argv, cli_options_t *opt) {
                 fprintf(stderr, "Error: unknown replacement policy '%s' (fifo, lru, clock, opt)\n", opt->repl_name);
                 return EXIT_USAGE;
             }
+        } else if (has_value && is_flag(arg, "--deadlock-recovery", NULL)) {
+            opt->recovery_name = argv[++i];
+            deadlock_recovery_t how;
+            if (!deadlock_recovery_lookup(opt->recovery_name, &how)) {
+                fprintf(stderr, "Error: unknown deadlock recovery '%s' (none, kill, rollback)\n", opt->recovery_name);
+                return EXIT_USAGE;
+            }
         } else if (has_value && is_flag(arg, "--seed", NULL)) {
             opt->seed = strtoull(argv[++i], NULL, 10);
         } else if (is_flag(arg, "--csv", NULL)) {
@@ -132,6 +142,7 @@ static int apply_overrides(sim_t *sim, const cli_options_t *opt) {
     if (rc == SIM_OK && opt->latency_given) rc = sim_set_disk_latency(sim, opt->latency);
     if (rc == SIM_OK && opt->sched_name)    rc = sim_set_sched(sim, opt->sched_name, 0);
     if (rc == SIM_OK && opt->repl_name)     rc = sim_set_repl(sim, opt->repl_name);
+    if (rc == SIM_OK && opt->recovery_name) rc = sim_set_deadlock_recovery(sim, opt->recovery_name);
     return rc;
 }
 
@@ -191,16 +202,42 @@ static void shell_shrink_ram(sim_t *sim, const char *args) {
     }
 }
 
+static void shell_recover(sim_t *sim, const char *args) {
+    sim_pid_t victim = sim_deadlock_victim(sim);
+    if (victim < 0) {
+        printf("%s[No deadlock to recover from]%s\n", ANSI_YELLOW, ANSI_RESET);
+        return;
+    }
+
+    char mode[16] = "kill";
+    sscanf(args, "%15s", mode);
+    deadlock_recovery_t how;
+    if (!deadlock_recovery_lookup(mode, &how) || how == DEADLOCK_RECOVERY_NONE) {
+        printf("%s[Usage: x | x kill | x rollback]%s\n", ANSI_RED, ANSI_RESET);
+        return;
+    }
+
+    sim_recover_deadlock(sim, how);
+    bool killed = sim->procs[victim].state == PROC_TERMINATED;
+    printf("%s[Deadlock resolved: P%d (%s) %s and gave back what it held]%s\n", ANSI_GREEN, victim,
+           sim->procs[victim].name, killed ? "was killed" : "was rolled back to its checkpoint", ANSI_RESET);
+}
+
+static bool shell_can_continue(const sim_t *sim) {
+    return !sim_is_done(sim) || sim->deadlock_detected;
+}
+
 void interactive_shell(sim_t *sim, bool show_gantt) {
     history_t history = { .states = malloc(SHELL_HISTORY * sizeof(sim_t)), .count = 0 };
     history_push(&history, sim);
 
     printf("\n%s%s[CLI INTERACTIVE CONTROL SHELL]%s\n", ANSI_BOLD, ANSI_GREEN, ANSI_RESET);
-    printf("Commands: [Enter/s] Step | [r] Run to End | [b] Step Back / Rewind | [k PID] Kill | [d N] Shrink RAM | [q] Quit\n");
+    printf("Commands: [Enter/s] Step | [r] Run to End | [b] Step Back / Rewind | [k PID] Kill | [d N] Shrink RAM\n"
+           "          [x] Recover from deadlock (kill victim) | [x rollback] Roll victim back | [q] Quit\n");
     report_snapshot(sim, show_gantt);
 
     char line[128];
-    while (!sim_is_done(sim)) {
+    while (shell_can_continue(sim)) {
         printf("\n%sPRISM (tick %" PRIu64 ") > %s", ANSI_CYAN, sim->tick, ANSI_RESET);
         if (!fgets(line, sizeof(line), stdin)) break;
 
@@ -212,7 +249,7 @@ void interactive_shell(sim_t *sim, bool show_gantt) {
         if (command == 'r') {
             sim_run(sim);
             report_snapshot(sim, show_gantt);
-            break;
+            continue;
         }
 
         if (command == 'b') {
@@ -225,6 +262,9 @@ void interactive_shell(sim_t *sim, bool show_gantt) {
             shell_kill(sim, args);
         } else if (command == 'd') {
             shell_shrink_ram(sim, args);
+        } else if (command == 'x') {
+            history_push(&history, sim);
+            shell_recover(sim, args);
         } else {
             history_push(&history, sim);
             sim_step(sim);

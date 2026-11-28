@@ -235,6 +235,9 @@ Color event_color(event_type_t type) {
         case EVENT_SEM_BLOCKED:
         case EVENT_STALLED:          return UI_BAD;
         case EVENT_SEM_WAKE:         return UI_GOOD;
+        case EVENT_DEADLOCK_DETECTED: return UI_BAD;
+        case EVENT_DEADLOCK_RESOLVED: return UI_GOOD;
+        case EVENT_SEM_UNDO:         return UI_WARN;
         case EVENT_DEADLINE_MISS:    return UI_BAD;
         case EVENT_JOB_COMPLETE:     return UI_GOOD;
         case EVENT_JOB_RELEASE:      return (Color){130, 180, 255, 255};
@@ -265,6 +268,9 @@ static void describe_event(const gui_t *g, const sim_event_t *e, char *out, size
         case EVENT_SEM_SIGNAL:       snprintf(out, size, "signal(%s), value %d", sem_name(g->sim, e->detail1), e->detail2); break;
         case EVENT_SEM_WAKE:         snprintf(out, size, "woken on %s", sem_name(g->sim, e->detail1)); break;
         case EVENT_STALLED:          snprintf(out, size, "%d processes blocked forever", e->detail1); break;
+        case EVENT_SEM_UNDO:         snprintf(out, size, "gives back %s, value %d", sem_name(g->sim, e->detail1), e->detail2); break;
+        case EVENT_DEADLOCK_DETECTED: snprintf(out, size, "circular wait of %d processes", e->detail1); break;
+        case EVENT_DEADLOCK_RESOLVED: snprintf(out, size, e->detail1 ? "rolled back to break the deadlock" : "killed to break the deadlock"); break;
         case EVENT_JOB_RELEASE:      snprintf(out, size, "job %d, due t%d", e->detail1, e->detail2); break;
         case EVENT_JOB_COMPLETE:     snprintf(out, size, e->detail2 > 0 ? "job %d, %d late" : "job %d, %d early", e->detail1, e->detail2 > 0 ? e->detail2 : -e->detail2); break;
         case EVENT_DEADLINE_MISS:    snprintf(out, size, "job %d missed t%d", e->detail1, e->detail2); break;

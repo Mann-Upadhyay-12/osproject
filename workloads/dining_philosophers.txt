@@ -1,5 +1,6 @@
 # Dining philosophers that deadlock: everyone picks up the left fork, then waits for the right one.
-# The run stalls with all five blocked; compare with dining_philosophers_fixed.txt.
+# The run stalls with all five blocked; compare with dining_philosophers_fixed.txt (avoids it) and
+# dining_philosophers_recovery.txt (detects it and rolls the victim back).
 cores 1
 frames 8
 sched rr

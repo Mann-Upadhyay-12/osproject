@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_PRESETS        16
 #define MAX_STEPS_PER_FRAME 200
 #define STATUS_VISIBLE_S   8
 #define STATUS_FADE_S      6
@@ -29,14 +28,14 @@ typedef struct {
 } gui_args_t;
 
 static void load_presets(gui_t *g) {
-    static char names[MAX_PRESETS][64];
+    static char names[GUI_MAX_PRESETS][64];
 
     g->num_presets = 0;
     g->preset_items[0] = "New (empty)";
     if (!DirectoryExists("workloads")) return;
 
     FilePathList files = LoadDirectoryFilesEx("workloads", ".txt;.wl", false);
-    for (unsigned i = 0; i < files.count && g->num_presets < MAX_PRESETS; i++) {
+    for (unsigned i = 0; i < files.count && g->num_presets < GUI_MAX_PRESETS; i++) {
         int n = g->num_presets;
         snprintf(g->presets[n], sizeof(g->presets[0]), "%s", files.paths[i]);
         snprintf(names[n], sizeof(names[0]), "%s", GetFileNameWithoutExt(g->presets[n]));
@@ -123,7 +122,7 @@ static void advance(gui_t *g, float dt) {
     for (int steps = 0; g->tick_accumulator >= 1.0 && steps < MAX_STEPS_PER_FRAME; steps++) {
         gui_step_tick(g);
         g->tick_accumulator -= 1.0;
-        if (sim_is_done(g->sim)) {
+        if (sim_is_done(g->sim) || !g->playing) {
             g->playing = false;
             g->tick_accumulator = 0;
             return;

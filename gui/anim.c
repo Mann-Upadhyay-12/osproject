@@ -128,6 +128,9 @@ void anim_observer(const sim_event_t *ev, void *user) {
         case EVENT_SEM_WAKE:
             MOVE(g, pid, false, NODE_PROC, NODE_READY);
             break;
+        case EVENT_CHECKPOINT_RESTORED:
+            MOVE(g, pid, false, NODE_PROC, NODE_READY);
+            break;
         case EVENT_JOB_RELEASE:
             if (ev->detail1 > 1) MOVE(g, pid, false, NODE_PROC, NODE_READY);
             break;
