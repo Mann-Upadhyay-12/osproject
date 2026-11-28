@@ -10,6 +10,8 @@ A deterministic operating-system simulator in pure C11: 8 CPU schedulers, 4 page
 
 *`prism-gui`: processes travel between the ready queue, CPU and disk while every scheduling decision is explained.*
 
+**New to the project?** Read [`docs/TEAM_GUIDE.md`](docs/TEAM_GUIDE.md) for how every part works, and [`docs/VIVA_QA.md`](docs/VIVA_QA.md) for short answers to "how did you implement X, and what did you use?".
+
 ---
 
 ## Key Highlights & Architectural Decisions
