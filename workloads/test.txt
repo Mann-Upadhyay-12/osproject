@@ -1,0 +1,9 @@
+# Textbook Scheduling Case
+cores 1
+sched srtf 
+
+proc P1 arrival=0 bursts=C12
+proc P2 arrival=2 bursts=C5
+proc P3 arrival=3 bursts=C2
+proc P4 arrival=5 bursts=C1
+proc P5 arrival=6 bursts=C4
